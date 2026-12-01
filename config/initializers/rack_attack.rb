@@ -53,6 +53,12 @@ Rack::Attack.throttle("auth/forgot_password/email", limit: 3, period: 1.hour) do
 end
 
 # Registro: 5 cuentas por IP por hora (evita creación masiva de cuentas)
+# /lookup es público y revela si un correo tiene cuenta: limitarlo evita
+# enumerar correos de pacientes/usuarios de forma masiva.
+Rack::Attack.throttle("auth/lookup/ip", limit: 20, period: 1.minute) do |req|
+  req.ip if req.path == "/api/v1/lookup" && req.get?
+end
+
 Rack::Attack.throttle("auth/sign_up/ip", limit: 5, period: 1.hour) do |req|
   req.ip if req.path == "/api/v1/auth/sign_up" && req.post?
 end

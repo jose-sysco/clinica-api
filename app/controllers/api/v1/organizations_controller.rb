@@ -1,6 +1,8 @@
 module Api
   module V1
     class OrganizationsController < BaseController
+      LOGO_CONTENT_TYPES = %w[image/png image/jpeg image/webp image/svg+xml].freeze
+
       skip_before_action :authenticate_user!, only: [ :create ]
       skip_before_action :set_tenant,         only: [ :create ]
 
@@ -33,7 +35,10 @@ module Api
           return
         end
 
-        unless file.content_type.start_with?("image/")
+        # El content_type que envía el cliente se puede falsificar (p. ej. un
+        # .php renombrado a .png): se detecta el tipo real leyendo los bytes.
+        detected_type = Marcel::MimeType.for(file.tempfile, name: file.original_filename)
+        unless LOGO_CONTENT_TYPES.include?(detected_type)
           render json: { error: "El archivo debe ser una imagen (PNG, JPG, SVG, WebP)" }, status: :unprocessable_entity
           return
         end

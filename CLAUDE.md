@@ -44,7 +44,7 @@ docker compose up            # Start API + PostgreSQL + Redis + Sidekiq
 
 ## Architecture Overview
 
-**Rails 7.2 API-only** — Multi-tenant SaaS backend for clinic management. The API serves a Next.js frontend.
+**Rails 8.1 API-only** (`config.load_defaults 7.2`) — Multi-tenant SaaS backend for clinic management. The API serves a Next.js frontend.
 
 **Key patterns:**
 - Multi-tenancy: `acts_as_tenant :organization` on all models, scoped via `X-Organization-Slug` header
