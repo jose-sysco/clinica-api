@@ -28,6 +28,8 @@ module ClinicaApi
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+    # X-Runtime revela tiempos internos de respuesta (útil para ataques de tiempo)
+    config.middleware.delete Rack::Runtime
 
     config.active_job.queue_adapter = :solid_queue
     config.time_zone = "Central America"
