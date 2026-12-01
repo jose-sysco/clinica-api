@@ -42,6 +42,10 @@ class User < ApplicationRecord
   validates :last_name,  presence: true
   validates :role,       presence: true
   validates :status,     presence: true
+  validate  :superadmin_only_in_platform_org
+
+  # Roles que el administrador de una clínica puede asignar.
+  CLINIC_ASSIGNABLE_ROLES = %w[admin doctor receptionist].freeze
 
   # Callbacks
   before_create :generate_email_verification_token
@@ -89,5 +93,13 @@ class User < ApplicationRecord
   def generate_email_verification_token
     return if email_verified_at.present?
     self.email_verification_token = SecureRandom.urlsafe_base64(32)
+  end
+
+  # Defensa en profundidad: aunque un endpoint permita el campo role, nunca
+  # puede existir un superadmin fuera de la organización de plataforma.
+  def superadmin_only_in_platform_org
+    return unless superadmin?
+    org = ActsAsTenant.without_tenant { organization || Organization.find_by(id: organization_id) }
+    errors.add(:role, "no es válido") unless org&.platform?
   end
 end

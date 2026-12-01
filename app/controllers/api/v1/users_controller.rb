@@ -51,6 +51,16 @@ module Api
       def update
         authorize User
         user = User.find(params[:id])
+
+        if admin_user_params.key?(:role) && !User::CLINIC_ASSIGNABLE_ROLES.include?(admin_user_params[:role].to_s)
+          render json: { errors: [ "Rol no permitido" ] }, status: :unprocessable_entity
+          return
+        end
+        if user.superadmin?
+          render json: { error: "No tienes permisos para realizar esta acción" }, status: :forbidden
+          return
+        end
+
         user.update!(admin_user_params)
         render json: user_json(user)
       rescue ActiveRecord::RecordInvalid => e
