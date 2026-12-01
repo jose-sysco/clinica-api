@@ -11,7 +11,7 @@ module Api
       def bookable_org!(slug)
         org = ActsAsTenant.without_tenant { Organization.find_by!(slug: slug) }
 
-        unless org.active? && !org.trial? && org.listed?
+        unless org.active? && org.listed? && org.feature?("public_booking")
           render json: { error: "Clínica no disponible" }, status: :not_found
           return nil
         end

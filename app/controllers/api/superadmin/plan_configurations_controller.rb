@@ -6,9 +6,11 @@ module Api
       def index
         ActsAsTenant.without_tenant do
           configs = PlanConfiguration.order(:plan)
+          @customers_by_plan = Organization.customers.where.not(status: :inactive).group(:plan).count
           render json: {
-            plans:    configs.map { |c| config_json(c) },
-            features: PlanConfiguration::FEATURES
+            plans:     configs.map { |c| config_json(c) },
+            features:  PlanConfiguration::FEATURES,
+            always_on: PlanConfiguration::ALWAYS_ON
           }
         end
       end
@@ -27,6 +29,7 @@ module Api
           attrs[:max_patients]       = params[:max_patients]       if params.key?(:max_patients)
 
           config.update!(attrs)
+          @customers_by_plan = Organization.customers.where.not(status: :inactive).group(:plan).count
           render json: config_json(config)
         end
       rescue ActiveRecord::RecordInvalid => e
@@ -45,7 +48,8 @@ module Api
           price_monthly_usd: config.price_monthly_usd.to_f,
           max_doctors:       config.max_doctors,
           max_patients:      config.max_patients,
-          features:          config.features
+          features:          config.features,
+          customers_count:   @customers_by_plan ? @customers_by_plan[config.plan].to_i : nil
         }
       end
     end

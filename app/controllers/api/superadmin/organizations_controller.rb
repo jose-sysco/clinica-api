@@ -132,7 +132,7 @@ module Api
           org = @organization
 
           # Snapshot of fields before the update for the audit log
-          tracked_fields = %i[plan status trial_ends_at suspended_at locked_price_monthly locked_price_monthly_usd max_doctors_override max_patients_override salesperson_id]
+          tracked_fields = %i[plan status trial_ends_at suspended_at locked_price_monthly locked_price_monthly_usd max_doctors_override max_patients_override salesperson_id billing_starts_on]
           before_snapshot = tracked_fields.index_with { |f| org.public_send(f).to_s }
 
           updates = {}
@@ -177,6 +177,15 @@ module Api
             end
           end
 
+          # Inicio de cobro: explícito (YYYY-MM) o, al pasar de prueba a pago,
+          # el mes de la conversión.
+          if params[:billing_starts_on].present?
+            year, month = params[:billing_starts_on].to_s.split("-").map(&:to_i)
+            updates[:billing_starts_on] = Date.new(year, month, 1)
+          elsif org.trial? && params[:plan].present? && params[:plan] != "trial" && org.billing_starts_on.nil?
+            updates[:billing_starts_on] = Date.current.beginning_of_month
+          end
+
           org.update!(updates)
 
           # Build diff for audit log
@@ -200,6 +209,8 @@ module Api
         end
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
+      rescue Date::Error
+        render json: { errors: [ "Fecha de inicio de cobro inválida (usa AAAA-MM)" ] }, status: :unprocessable_entity
       end
 
       def license_logs

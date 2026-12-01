@@ -70,7 +70,7 @@ class CustomerHealth
     end
 
     adoption = users_total.zero? ? 0 : ((users_active.to_f / users_total).clamp(0.0, 1.0) * 20).round
-    billing  = org.trial? || paid ? 10 : 0
+    billing  = paid || !org.billable_period?(@now.to_date.beginning_of_month) ? 10 : 0
 
     score = recency + usage + adoption + billing
     level = if score >= LEVELS[:healthy] then "healthy"

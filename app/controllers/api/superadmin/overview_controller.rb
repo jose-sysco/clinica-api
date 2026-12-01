@@ -40,7 +40,9 @@ module Api
                                      .where("change_data -> 'status' ->> 'to' IN ('suspended','inactive')")
                                      .distinct.count(:organization_id)
 
-        collected = BillingRecord.where(period: now.to_date.beginning_of_month).sum(:amount_paid).to_f
+        period    = now.to_date.beginning_of_month
+        collected = BillingRecord.where(period: period).sum(:amount_paid).to_f
+        expected  = customers.select { |o| o.billable_period?(period) }.sum { |o| o.monthly_price(plan_configs) }.round(2)
 
         {
           mrr:                 mrr,
@@ -53,8 +55,8 @@ module Api
           churned_90d:         churned_90,
           suspended:           customers.count(&:suspended?),
           collected_month:     collected.round(2),
-          expected_month:      mrr,
-          collection_rate:     mrr.positive? ? (collected / mrr * 100).round(1) : nil
+          expected_month:      expected,
+          collection_rate:     expected.positive? ? (collected / expected * 100).round(1) : nil
         }
       end
 
@@ -109,7 +111,7 @@ module Api
           trials_expiring: customers.select { |o| o.trial? && o.trial_ends_at&.between?(now, 7.days.from_now(now)) }
                                     .sort_by(&:trial_ends_at)
                                     .map { |o| brief.call(o, trial_ends_at: o.trial_ends_at, health: health[o.id]&.score) },
-          unpaid: paying.reject { |o| paid_ids.include?(o.id) || o.created_at >= period.next_month }
+          unpaid: paying.select { |o| o.billable_period?(period) && !paid_ids.include?(o.id) }
                         .map { |o| brief.call(o, amount: o.monthly_price(plan_configs)) },
           at_risk: paying.select { |o| health[o.id]&.level == "risk" }
                          .sort_by { |o| health[o.id].score }

@@ -72,6 +72,8 @@ module Api
           locked_price_monthly: org.locked_price_monthly&.to_f,
           max_doctors_override: org.max_doctors_override,
           max_patients_override: org.max_patients_override,
+          billing_starts_on:    org.billing_starts_on,
+          billable_this_month:  org.billable_period?(Date.current.beginning_of_month),
           created_at:           org.created_at,
           salesperson:          org.salesperson && { id: org.salesperson.id, name: org.salesperson.name }
         }

@@ -20,7 +20,7 @@ module Api
         ActsAsTenant.without_tenant do
           orgs = Organization
             .where(status: :active, listed: true)
-            .where.not(plan: :trial)
+            .where(plan: PlanConfiguration.plans_with("public_booking"))
             .where.not(slug: Organization::PLATFORM_SLUGS)
             .order(:name)
 
@@ -181,14 +181,16 @@ module Api
               reason:       params[:reason]
             )
 
-            admission = AdmissionForm.create!(
-              appointment:  appointment,
-              patient_name: p_name
-            )
+            if org.feature?("digital_admission")
+              admission = AdmissionForm.create!(
+                appointment:  appointment,
+                patient_name: p_name
+              )
+            end
           end
 
           owner_name   = "#{params[:first_name]} #{params[:last_name]}".strip
-          admission_url = "#{ENV.fetch('FRONTEND_URL', 'http://localhost:3000')}/reservas/admision/#{admission.token}"
+          admission_url = admission && "#{ENV.fetch('FRONTEND_URL', 'http://localhost:3000')}/reservas/admision/#{admission.token}"
 
           # Notificar a la clínica (admins y recepcionistas)
           admin_emails = org.users
@@ -205,7 +207,7 @@ module Api
 
           render json: {
             message:        "Solicitud recibida. La clínica confirmará tu cita pronto.",
-            admission_token: admission.token,
+            admission_token: admission&.token,
             appointment:    {
               id:           appointment.id,
               scheduled_at: appointment.scheduled_at.in_time_zone(org.timezone).strftime("%-d de %B de %Y a las %H:%M"),

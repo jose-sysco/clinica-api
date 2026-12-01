@@ -169,7 +169,9 @@ Rails.application.routes.draw do
 
       # Backoffice
       get "overview",   to: "overview#show"
-      get "platform",   to: "platform#show"
+      get    "platform",              to: "platform#show"
+      post   "platform/jobs/:id/retry", to: "platform#retry_job"
+      delete "platform/jobs/:id",       to: "platform#discard_job"
       get "collections", to: "collections#index"
       get "audit_logs", to: "audit_logs#index"
       get "tasks",      to: "notes#tasks"

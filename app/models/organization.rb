@@ -36,6 +36,17 @@ class Organization < ApplicationRecord
   has_many :customer_notes, dependent: :destroy
   has_many :login_events,   dependent: :delete_all
 
+  # ¿Se le cobra este mes (Date, primer día del mes)? Sólo desde el inicio de
+  # cobro (no los meses en que no existía o estaba en prueba), nunca en
+  # prueba/inactivo, y si está suspendido sólo hasta el mes de suspensión.
+  def billable_period?(period)
+    return false if trial? || inactive? || billing_starts_on.nil?
+    return false if period < billing_starts_on.beginning_of_month
+    return false if suspended? && suspended_at && period > suspended_at.to_date.beginning_of_month
+
+    true
+  end
+
   # Precio mensual vigente (GTQ): precio pactado o el del plan.
   def monthly_price(plan_configs = nil)
     return 0.0 if trial?
@@ -117,6 +128,11 @@ class Organization < ApplicationRecord
 
   def enabled_features
     PlanConfiguration.features_for(plan)
+  end
+
+  # ¿La licencia actual incluye esta función? (lo que se configura en /planes)
+  def feature?(key)
+    enabled_features.include?(key.to_s)
   end
 
   def effective_max_doctors

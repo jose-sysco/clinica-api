@@ -18,16 +18,20 @@ module Api
 
           rows = orgs.map do |org|
             price     = org.monthly_price(plan_configs)
-            start     = org.created_at.to_date.beginning_of_month
             paid      = (records[org.id] || []).index_by(&:period)
-            due       = periods.select { |p| p >= start }.reject { |p| paid.key?(p) }
+            billable  = periods.select { |p| org.billable_period?(p) }
+            due       = billable.reject { |p| paid.key?(p) }
             oldest    = due.min
             days_late = oldest ? (Date.current - oldest).to_i : 0
 
             {
               id: org.id, name: org.name, plan: org.plan, status: org.status, email: org.email, phone: org.phone,
               monthly_price: price,
-              months: periods.map { |p| { period: p.strftime("%Y-%m"), paid: paid[p]&.amount_paid&.to_f, due: p >= start && !paid.key?(p) } },
+              billing_starts_on: org.billing_starts_on,
+              months: periods.map do |p|
+                { period: p.strftime("%Y-%m"), paid: paid[p]&.amount_paid&.to_f,
+                  billable: billable.include?(p), due: billable.include?(p) && !paid.key?(p) }
+              end,
               months_due: due.size,
               amount_due: (due.size * price).round(2),
               bucket: if due.empty? then "current"

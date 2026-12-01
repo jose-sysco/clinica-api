@@ -20,6 +20,9 @@ class PlanConfiguration < ApplicationRecord
     "backup_export"    => { label: "Backup exportable",           category: "advanced" }
   }.freeze
 
+  # Base del producto: siempre incluidas en todos los planes (no se pueden quitar).
+  ALWAYS_ON = %w[appointments medical_records notifications].freeze
+
   PLAN_DEFAULTS = {
     "trial"        => %w[appointments medical_records notifications],
     "basic"        => %w[appointments medical_records notifications
@@ -32,6 +35,14 @@ class PlanConfiguration < ApplicationRecord
 
   enum :plan, { trial: 0, basic: 1, professional: 2, enterprise: 3 }
 
+  before_validation :ensure_always_on_features
+  validate :only_known_features
+
+  # Planes que incluyen una función (para consultas sobre muchas organizaciones).
+  def self.plans_with(feature)
+    plans.keys.select { |p| features_for(p).include?(feature.to_s) }
+  end
+
   serialize :features, coder: JSON
 
   validates :plan,  presence: true, uniqueness: true
@@ -40,5 +51,16 @@ class PlanConfiguration < ApplicationRecord
   def self.features_for(plan_key)
     config = ActsAsTenant.without_tenant { find_by(plan: plan_key) }
     config&.features || PLAN_DEFAULTS[plan_key.to_s] || []
+  end
+
+  private
+
+  def ensure_always_on_features
+    self.features = (Array(features) | ALWAYS_ON) if will_save_change_to_features? || new_record?
+  end
+
+  def only_known_features
+    unknown = Array(features) - FEATURES.keys
+    errors.add(:features, "desconocidas: #{unknown.join(', ')}") if unknown.any?
   end
 end

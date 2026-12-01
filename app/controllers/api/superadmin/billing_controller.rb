@@ -9,11 +9,11 @@ module Api
         period_date = parse_period(period_str)
 
         ActsAsTenant.without_tenant do
-          all_orgs = Organization
-                       .where.not(slug: Organization::PLATFORM_SLUGS)
-                       .where.not(plan: :trial)
-                       .where("created_at < ?", period_date.next_month)
-                       .order(:name)
+          # Sólo clientes a los que se les cobra ese mes (desde su inicio de
+          # cobro, sin meses de prueba ni posteriores a una suspensión).
+          billable_ids = Organization.customers.where.not(plan: :trial)
+                                     .select { |o| o.billable_period?(period_date) }.map(&:id)
+          all_orgs = Organization.where(id: billable_ids).order(:name)
 
           all_records  = BillingRecord.where(period: period_date).index_by(&:organization_id)
           plan_configs = PlanConfiguration.all.index_by(&:plan)

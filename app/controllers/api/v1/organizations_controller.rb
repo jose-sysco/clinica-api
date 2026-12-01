@@ -19,7 +19,18 @@ module Api
 
       def update
         authorize ActsAsTenant.current_tenant, policy_class: OrganizationPolicy
-        ActsAsTenant.current_tenant.update!(organization_params)
+        attrs = organization_params
+        org   = ActsAsTenant.current_tenant
+        # Sólo se rechaza si intenta PONER una marca distinta: el formulario
+        # reenvía los valores actuales y quitar la marca siempre se permite.
+        branding_change = %i[primary_color logo].any? do |k|
+          attrs.key?(k) && attrs[k].present? && attrs[k].to_s != org.public_send(k).to_s
+        end
+        if branding_change && !org.feature?("custom_branding")
+          render json: branding_unavailable, status: :payment_required
+          return
+        end
+        ActsAsTenant.current_tenant.update!(attrs)
         render json: organization_json(ActsAsTenant.current_tenant)
       end
 
@@ -27,6 +38,11 @@ module Api
       def upload_logo
         org = ActsAsTenant.current_tenant
         authorize org, policy_class: OrganizationPolicy
+
+        unless org.feature?("custom_branding")
+          render json: branding_unavailable, status: :payment_required
+          return
+        end
 
         file = params[:logo]
 
@@ -56,6 +72,10 @@ module Api
       end
 
       private
+
+      def branding_unavailable
+        { error: "La marca personalizada no está disponible en tu plan actual.", code: "feature_not_available" }
+      end
 
       def organization_params
         params.require(:organization).permit(
