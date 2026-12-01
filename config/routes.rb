@@ -1,6 +1,9 @@
 Rails.application.routes.draw do
   # ── Health check (sin auth — para load balancers y Docker healthcheck) ──────
   get "/health", to: "health#ping"
+  get "/ping",   to: "health#ping"   # UptimeRobot
+  # La raíz no expone información (antes era un index.html con el mapa de la API)
+  root to: "health#ping"
 
   # Swagger expone el mapa completo de la API: en producción sólo se monta
   # si ENABLE_API_DOCS=true.
