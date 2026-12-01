@@ -21,7 +21,7 @@ module Api
           orgs = Organization
             .where(status: :active, listed: true)
             .where.not(plan: :trial)
-            .where.not(slug: "sistema-superadmin")
+            .where.not(slug: Organization::PLATFORM_SLUGS)
             .order(:name)
 
           if params[:q].present?

@@ -19,7 +19,7 @@ module Api
           # Clientes de pago sin registro en el mes actual
           period = now.beginning_of_month.to_date
           paying_orgs = Organization
-            .where.not(slug: "sistema-superadmin")
+            .where.not(slug: Organization::PLATFORM_SLUGS)
             .where.not(plan: :trial)
             .where("created_at < ?", period.next_month)
 
@@ -31,7 +31,7 @@ module Api
           paying_active = Organization
             .where(status: :active)
             .where.not(plan: :trial)
-            .where.not(slug: "sistema-superadmin")
+            .where.not(slug: Organization::PLATFORM_SLUGS)
 
           current_mrr = paying_active.sum do |org|
             org.locked_price_monthly.presence&.to_f ||

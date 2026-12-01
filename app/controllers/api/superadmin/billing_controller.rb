@@ -10,7 +10,7 @@ module Api
 
         ActsAsTenant.without_tenant do
           all_orgs = Organization
-                       .where.not(slug: "sistema-superadmin")
+                       .where.not(slug: Organization::PLATFORM_SLUGS)
                        .where.not(plan: :trial)
                        .where("created_at < ?", period_date.next_month)
                        .order(:name)
