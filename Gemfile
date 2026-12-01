@@ -1,7 +1,7 @@
 source "https://rubygems.org"
 
 # Bundle edge Rails instead: gem "rails", github: "rails/rails", branch: "main"
-gem "rails", "~> 7.2.0"
+gem "rails", "~> 8.1.4"
 # Use postgresql as the database for Active Record
 gem "pg", "~> 1.1"
 # Use the Puma web server [https://github.com/puma/puma]
@@ -44,7 +44,7 @@ group :development, :test do
   gem "faker"
   gem "rswag-specs"
   gem "dotenv-rails"
-  gem "annotate"
+  gem "annotaterb"
 end
 
 group :test do

@@ -130,8 +130,12 @@ RSpec.describe "Appointments API", type: :request do
     end
 
     it "retorna 404 para cita de otra organización" do
-      other_org  = create(:organization)
-      other_appt = create(:appointment, organization: other_org)
+      # Rails 8.1 conserva el tenant fijado en el before del test tras cada
+      # request, así que los datos de otra organización se crean sin tenant.
+      other_appt = ActsAsTenant.without_tenant do
+        other_org = create(:organization)
+        create(:appointment, organization: other_org)
+      end
 
       delete "/api/v1/appointments/#{other_appt.id}",
         headers: auth_headers(@token, org)
