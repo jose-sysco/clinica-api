@@ -34,9 +34,10 @@ module Api
             return
           end
 
-          if user.superadmin?
-            render json: { error: "Los administradores de la plataforma inician sesión en el backoffice.",
-                           code: "use_backoffice" }, status: :forbidden
+          # Mientras el backoffice nuevo no esté publicado, el superadmin sigue
+          # entrando por aquí, pero sólo desde la organización de plataforma.
+          if user.superadmin? && !organization.platform?
+            render json: { error: "Email o contraseña incorrectos" }, status: :unauthorized
             return
           end
 
@@ -152,7 +153,7 @@ module Api
           end
 
           user = record && !record.expired? ? record.user : nil
-          if user.nil? || !user.active? || user.superadmin?
+          if user.nil? || !user.active? || (user.superadmin? && !user.organization&.platform?)
             clear_auth_cookies(scope: :tenant) if source == :cookie
             render json: { error: "Refresh token inválido o expirado", code: "refresh_expired" },
                    status: :unauthorized
