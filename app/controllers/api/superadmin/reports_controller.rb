@@ -1,6 +1,8 @@
 module Api
   module Superadmin
     class ReportsController < BaseController
+      before_action -> { require_backoffice_role!(:owner, :finance, :sales) }
+
       def commissions
         ActsAsTenant.without_tenant do
           month = params[:month].presence || Time.current.strftime("%Y-%m")

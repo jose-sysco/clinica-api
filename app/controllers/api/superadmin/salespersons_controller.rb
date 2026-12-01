@@ -1,6 +1,8 @@
 module Api
   module Superadmin
     class SalespersonsController < BaseController
+      before_action -> { require_backoffice_role!(:owner, :finance) }
+
       def index
         salespersons = Salesperson.order(:name)
         render json: salespersons.map { |s| salesperson_json(s) }

@@ -30,6 +30,19 @@ class Organization < ApplicationRecord
     PLATFORM_SLUGS.include?(slug)
   end
 
+  # Clientes reales (excluye las organizaciones internas de la plataforma)
+  scope :customers, -> { where.not(slug: PLATFORM_SLUGS) }
+
+  has_many :customer_notes, dependent: :destroy
+  has_many :login_events,   dependent: :delete_all
+
+  # Precio mensual vigente (GTQ): precio pactado o el del plan.
+  def monthly_price(plan_configs = nil)
+    return 0.0 if trial?
+    config = plan_configs ? plan_configs[plan.to_s] : PlanConfiguration.find_by(plan: plan)
+    (locked_price_monthly.presence || config&.price_monthly).to_f
+  end
+
   # Logo upload
   has_one_attached :logo_file
 
@@ -58,6 +71,9 @@ class Organization < ApplicationRecord
   validates :name,       presence: true
   validates :slug,       presence: true, uniqueness: true, format: { with: /\A[a-z0-9\-]+\z/, message: "solo letras minúsculas, números y guiones" }
   validates :subdomain,  presence: true, uniqueness: true
+  # Los slugs de plataforma no se pueden registrar como clínica (sólo los crea
+  # el seed de producción / la consola).
+  validate  :platform_slug_reserved, on: :create
   validates :email,      presence: true, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
   validates :clinic_type, presence: true
   validates :status,      presence: true
@@ -150,5 +166,18 @@ class Organization < ApplicationRecord
 
     self.locked_price_monthly     = config.price_monthly
     self.locked_price_monthly_usd = config.price_monthly_usd
+  end
+
+  def platform_slug_reserved
+    return unless PLATFORM_SLUGS.include?(slug) || PLATFORM_SLUGS.include?(subdomain)
+    errors.add(:base, "Ese nombre no está disponible") unless @allow_platform_slug
+  end
+
+  public
+
+  # Sólo para seeds/consola: permite crear la organización de plataforma.
+  def allow_platform_slug!
+    @allow_platform_slug = true
+    self
   end
 end

@@ -30,6 +30,9 @@ module ClinicaApi
     config.api_only = true
     # X-Runtime revela tiempos internos de respuesta (útil para ataques de tiempo)
     config.middleware.delete Rack::Runtime
+    # Sesiones con cookies httpOnly (ver AuthCookies). En modo API Rails no
+    # incluye este middleware por defecto.
+    config.middleware.use ActionDispatch::Cookies
 
     config.active_job.queue_adapter = :solid_queue
     config.time_zone = "Central America"

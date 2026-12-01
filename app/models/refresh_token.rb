@@ -5,14 +5,14 @@ class RefreshToken < ApplicationRecord
 
   # Returns [raw_token_string, RefreshToken record]
   # raw_token is what gets sent to the client; we only store the digest.
-  def self.generate_for(user)
+  def self.generate_for(user, expires_at: 30.days.from_now)
     raw   = SecureRandom.urlsafe_base64(48)
     digest = Digest::SHA256.hexdigest(raw)
 
     record = create!(
       user:         user,
       token_digest: digest,
-      expires_at:   30.days.from_now
+      expires_at:   expires_at
     )
 
     [ raw, record ]

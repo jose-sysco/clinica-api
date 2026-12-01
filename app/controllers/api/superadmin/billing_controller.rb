@@ -1,6 +1,8 @@
 module Api
   module Superadmin
     class BillingController < BaseController
+      before_action -> { require_backoffice_role!(:owner, :finance) }
+
       # GET /api/superadmin/billing?period=2026-03&page=1
       def index
         period_str  = params[:period].presence || Date.current.strftime("%Y-%m")
@@ -110,6 +112,7 @@ module Api
       def destroy
         ActsAsTenant.without_tenant do
           record = BillingRecord.find(params[:id])
+          @audit_organization_id = record.organization_id
           record.destroy!
           render json: { message: "Pago eliminado correctamente" }
         end

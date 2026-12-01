@@ -154,6 +154,29 @@ Rails.application.routes.draw do
     end
 
     namespace :superadmin do
+      # Sesión del backoffice (MFA obligatorio)
+      post   "auth/sign_in", to: "auth#sign_in"
+      post   "auth/mfa",     to: "auth#verify_mfa"
+      post   "auth/refresh", to: "auth#refresh"
+      post   "auth/step_up", to: "auth#step_up"
+      delete "auth/sign_out", to: "auth#sign_out"
+      get    "me",           to: "auth#me"
+
+      get  "mfa",              to: "mfa#show"
+      post "mfa/setup",        to: "mfa#setup"
+      post "mfa/enable",       to: "mfa#enable"
+      post "mfa/backup_codes", to: "mfa#regenerate_backup_codes"
+
+      # Backoffice
+      get "overview",   to: "overview#show"
+      get "platform",   to: "platform#show"
+      get "collections", to: "collections#index"
+      get "audit_logs", to: "audit_logs#index"
+      get "tasks",      to: "notes#tasks"
+      resources :customers, only: [ :index, :show ] do
+        resources :notes, only: [ :create, :update, :destroy ]
+      end
+
       get "dashboard/stats", to: "dashboard#stats"
       resources :organizations, only: [ :index, :show, :create ] do
         member do
@@ -162,11 +185,13 @@ Rails.application.routes.draw do
           get   :billing_history
           post  :impersonate
           get   :export_backup
+          post  :export_backup
         end
       end
       resources :users, only: [ :index, :create, :update ] do
           member do
             patch :change_password
+            post  :reset_mfa
           end
         end
       resources :plan_configurations, only: [ :index, :update ]

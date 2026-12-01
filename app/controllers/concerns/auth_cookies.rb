@@ -13,9 +13,12 @@
 module AuthCookies
   extend ActiveSupport::Concern
 
+  # Cada cookie sólo viaja a la parte de la API que la usa.
   NAMES = {
-    tenant:     { access: "agendia_at",    refresh: "agendia_rt" },
-    superadmin: { access: "agendia_sa_at", refresh: "agendia_sa_rt" }
+    tenant:     { access: "agendia_at",    refresh: "agendia_rt",
+                  access_path: "/api",            refresh_path: "/api/v1/auth" },
+    superadmin: { access: "agendia_sa_at", refresh: "agendia_sa_rt",
+                  access_path: "/api/superadmin", refresh_path: "/api/superadmin/auth" }
   }.freeze
 
   REFRESH_TTL = 30.days
@@ -26,16 +29,21 @@ module AuthCookies
 
   private
 
-  def set_auth_cookies(scope:, access_token:, refresh_token: nil, access_ttl: AccessToken::DEFAULT_TTL)
-    cookies[NAMES[scope][:access]] = cookie_options(expires: access_ttl.from_now).merge(value: access_token)
-    if refresh_token
-      cookies[NAMES[scope][:refresh]] = cookie_options(expires: REFRESH_TTL.from_now, path: "/api").merge(value: refresh_token)
-    end
+  def set_auth_cookies(scope:, access_token:, refresh_token: nil, access_ttl: AccessToken::DEFAULT_TTL,
+                       refresh_expires_at: REFRESH_TTL.from_now)
+    names = NAMES[scope]
+    cookies[names[:access]] = cookie_options(expires: access_ttl.from_now, path: names[:access_path])
+                                .merge(value: access_token)
+    return unless refresh_token
+
+    cookies[names[:refresh]] = cookie_options(expires: refresh_expires_at, path: names[:refresh_path])
+                                 .merge(value: refresh_token)
   end
 
   def clear_auth_cookies(scope:)
-    cookies.delete(NAMES[scope][:access],  cookie_options.slice(:path, :same_site, :secure))
-    cookies.delete(NAMES[scope][:refresh], cookie_options(path: "/api").slice(:path, :same_site, :secure))
+    names = NAMES[scope]
+    cookies.delete(names[:access],  cookie_options(path: names[:access_path]).slice(:path, :same_site, :secure))
+    cookies.delete(names[:refresh], cookie_options(path: names[:refresh_path]).slice(:path, :same_site, :secure))
   end
 
   # Token desde "Authorization: Bearer" (clientes API / tests) o desde la cookie.

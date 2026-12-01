@@ -93,6 +93,7 @@ namespace :db do
         ActsAsTenant.without_tenant do
           # Organización contenedora del superadmin (no es una clínica real)
           sys_org = Organization.find_or_initialize_by(slug: "sistema-superadmin")
+          sys_org.allow_platform_slug!
           is_new = sys_org.new_record?
           sys_org.assign_attributes(
             name:         "Sistema",

@@ -1,6 +1,8 @@
 module Api
   module Superadmin
     class PlanConfigurationsController < BaseController
+      before_action -> { require_backoffice_role!(:owner) }, only: :update
+
       def index
         ActsAsTenant.without_tenant do
           configs = PlanConfiguration.order(:plan)

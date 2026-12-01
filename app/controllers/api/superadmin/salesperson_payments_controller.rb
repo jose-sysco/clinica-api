@@ -1,6 +1,8 @@
 module Api
   module Superadmin
     class SalespersonPaymentsController < BaseController
+      before_action -> { require_backoffice_role!(:owner, :finance) }
+
       before_action :load_salesperson
 
       # GET /api/superadmin/salespersons/:salesperson_id/payments

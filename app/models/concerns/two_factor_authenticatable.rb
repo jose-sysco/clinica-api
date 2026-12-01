@@ -31,8 +31,15 @@ module TwoFactorAuthenticatable
     return nil if otp_secret.blank? || otp_enabled?
     return nil unless consume_totp(code)
 
+    update!(otp_enabled_at: Time.current)
+    regenerate_backup_codes!
+  end
+
+  # Reemplaza los códigos de respaldo y devuelve los nuevos en claro (se
+  # muestran una sola vez; sólo se guarda su HMAC).
+  def regenerate_backup_codes!
     codes = Array.new(BACKUP_CODE_COUNT) { SecureRandom.alphanumeric(10).downcase.scan(/.{5}/).join("-") }
-    update!(otp_enabled_at: Time.current, otp_backup_code_digests: codes.map { |c| digest_backup(c) })
+    update!(otp_backup_code_digests: codes.map { |c| digest_backup(c) })
     codes
   end
 
