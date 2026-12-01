@@ -32,6 +32,12 @@ module Api
 
         def create_staff
           authorize User, :create_staff?
+
+          requested_role = params.dig(:user, :role).presence
+          if requested_role && !User::CLINIC_ASSIGNABLE_ROLES.include?(requested_role.to_s)
+            render json: { errors: [ "Rol no permitido" ] }, status: :unprocessable_entity
+            return
+          end
           ActiveRecord::Base.transaction do
             @user = User.new(staff_params)
             @user.organization     = ActsAsTenant.current_tenant

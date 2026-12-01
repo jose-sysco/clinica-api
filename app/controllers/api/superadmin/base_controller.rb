@@ -37,7 +37,7 @@ module Api
             @current_user = User.find_by(id: user_id)
           end
 
-          unless @current_user&.superadmin?
+          unless @current_user&.superadmin? && ActsAsTenant.without_tenant { @current_user.organization&.platform? }
             render json: { error: "Acceso denegado. Se requiere rol superadmin." }, status: :forbidden
           end
 
