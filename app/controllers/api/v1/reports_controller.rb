@@ -154,7 +154,7 @@ module Api
 
         total = payments.sum(:amount).to_f
 
-        by_method = Payment::PAYMENT_METHODS.keys.map do |m|
+        by_method = Payment.payment_methods.keys.map do |m|
           { method: m, amount: payments.by_method(m).sum(:amount).to_f }
         end
 
