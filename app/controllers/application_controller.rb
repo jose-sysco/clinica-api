@@ -3,8 +3,12 @@ class ApplicationController < ActionController::API
   include Pundit::Authorization
   include Pagy::Backend
 
+  include AuthCookies
+  include OriginVerification
+
   before_action :authenticate_user!
   before_action :set_tenant
+  after_action  :audit_impersonated_write
 
   rescue_from StandardError, with: :internal_server_error
   rescue_from Pundit::NotAuthorizedError, with: :forbidden
@@ -12,67 +16,95 @@ class ApplicationController < ActionController::API
   private
 
   def authenticate_user!
-    token = request.headers["Authorization"]&.split(" ")&.last
+    token = access_token_from_request(:tenant)
 
     if token.nil?
       render json: { error: "Token no proporcionado" }, status: :unauthorized
       return
     end
 
-    begin
-      decoded = JWT.decode(
-        token,
-        Rails.application.config.x.jwt_secret,
-        true,
-        algorithm: "HS256"
-      )
-
-      jti     = decoded.first["jti"]
-      user_id = decoded.first["sub"]
-      org_id  = decoded.first["org"]
-
-      if JwtDenylist.exists?(jti: jti)
-        render json: { error: "Token revocado" }, status: :unauthorized
-        return
-      end
-
-      organization = Organization.find_by(slug: request.headers["X-Organization-Slug"])
-
-      if organization.nil? || organization.id != org_id
-        render json: { error: "Token no válido para esta organización" }, status: :unauthorized
-        return
-      end
-
-      @current_user = User.find_by(id: user_id, organization_id: org_id)
-
-      if @current_user.nil?
-        render json: { error: "Usuario no encontrado" }, status: :unauthorized
-        return
-      end
-
-      # Superadmin nunca tiene restricciones de licencia
-      return if @current_user.superadmin?
-
-      if organization.suspended?
-        render json: {
-          error: "Licencia suspendida. Contacta al administrador para reactivar tu suscripción.",
-          code: "license_suspended"
-        }, status: :payment_required
-        return
-      end
-
-      # Trial vencido: solo bloquea escrituras (POST, PATCH, PUT, DELETE)
-      # Los GET siguen funcionando para que el usuario pueda ver sus datos
-      if organization.trial_expired? && !request.get?
-        render json: {
-          error: "Tu período de prueba ha expirado. Solo puedes consultar información. Adquiere una suscripción para continuar.",
-          code: "trial_expired"
-        }, status: :payment_required
-      end
-
-    rescue JWT::DecodeError
-      render json: { error: "Token inválido" }, status: :unauthorized
+    payload = AccessToken.decode(token)
+    if payload.nil?
+      render json: { error: "Token inválido o expirado" }, status: :unauthorized
+      return
     end
+
+    # Los tokens del backoffice no sirven para la API de clínicas
+    if payload["scope"] == "superadmin"
+      render json: { error: "Token no válido para esta API" }, status: :unauthorized
+      return
+    end
+
+    verify_trusted_origin!
+    return if performed?
+
+    org_id       = payload["org"]
+    organization = Organization.find_by(slug: request.headers["X-Organization-Slug"])
+
+    if organization.nil? || organization.id != org_id
+      render json: { error: "Token no válido para esta organización" }, status: :unauthorized
+      return
+    end
+
+    @current_user = User.find_by(id: payload["sub"], organization_id: org_id)
+
+    if @current_user.nil? || !@current_user.active?
+      render json: { error: "Usuario no encontrado o inactivo" }, status: :unauthorized
+      return
+    end
+
+    @access_payload = payload
+    @impersonator   = ActsAsTenant.without_tenant { User.find_by(id: payload["imp"]) } if payload["imp"].present?
+    touch_last_seen unless @impersonator
+
+    # Superadmin nunca tiene restricciones de licencia
+    return if @current_user.superadmin?
+
+    if organization.suspended?
+      render json: {
+        error: "Licencia suspendida. Contacta al administrador para reactivar tu suscripción.",
+        code: "license_suspended"
+      }, status: :payment_required
+      return
+    end
+
+    # Trial vencido: solo bloquea escrituras (POST, PATCH, PUT, DELETE)
+    # Los GET siguen funcionando para que el usuario pueda ver sus datos
+    if organization.trial_expired? && !request.get?
+      render json: {
+        error: "Tu período de prueba ha expirado. Solo puedes consultar información. Adquiere una suscripción para continuar.",
+        code: "trial_expired"
+      }, status: :payment_required
+    end
+  end
+
+  # Sesión de "entrar como cliente" (emitida por un superadmin), o nil.
+  def impersonator
+    @impersonator
+  end
+
+  # Actualiza la última actividad como máximo cada 5 minutos (evita escrituras
+  # en cada request). Alimenta el indicador de salud del cliente.
+  def touch_last_seen
+    return if @current_user.last_seen_at && @current_user.last_seen_at > 5.minutes.ago
+    @current_user.update_column(:last_seen_at, Time.current)
+  end
+
+  # Todo lo que un superadmin modifica "como cliente" queda auditado.
+  def audit_impersonated_write
+    return unless @impersonator
+    return if OriginVerification::SAFE_METHODS.include?(request.request_method)
+
+    AuditLog.record!(
+      action:       "impersonate.write",
+      actor:        @impersonator,
+      request:      request,
+      organization: @current_user&.organization,
+      metadata:     {
+        method: request.request_method, path: request.path, status: response.status,
+        as_user_id: @current_user&.id, session_log_id: @access_payload&.dig("imp_log")
+      }
+    )
   end
 
   def current_user

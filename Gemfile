@@ -102,3 +102,6 @@ gem "rswag-ui"
 group :development do
   gem "letter_opener"
 end
+
+# MFA (TOTP) para superadmin — compatible con Google/Microsoft Authenticator
+gem "rotp", "~> 6.3"

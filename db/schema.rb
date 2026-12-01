@@ -10,9 +10,9 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_05_08_212348) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_200004) do
   # These are extensions that must be enabled in order to support this database
-  enable_extension "plpgsql"
+  enable_extension "pg_catalog.plpgsql"
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -91,6 +91,24 @@ ActiveRecord::Schema[7.2].define(version: 2026_05_08_212348) do
     t.index ["recurrence_group_id"], name: "index_appointments_on_recurrence_group_id"
   end
 
+  create_table "audit_logs", force: :cascade do |t|
+    t.bigint "actor_id"
+    t.string "actor_email"
+    t.string "action", null: false
+    t.bigint "organization_id"
+    t.string "auditable_type"
+    t.bigint "auditable_id"
+    t.text "reason"
+    t.string "ip"
+    t.string "user_agent"
+    t.jsonb "metadata", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.index ["action"], name: "index_audit_logs_on_action"
+    t.index ["actor_id"], name: "index_audit_logs_on_actor_id"
+    t.index ["created_at"], name: "index_audit_logs_on_created_at"
+    t.index ["organization_id"], name: "index_audit_logs_on_organization_id"
+  end
+
   create_table "billing_records", force: :cascade do |t|
     t.bigint "organization_id", null: false
     t.date "period", null: false
@@ -103,6 +121,20 @@ ActiveRecord::Schema[7.2].define(version: 2026_05_08_212348) do
     t.datetime "updated_at", null: false
     t.index ["organization_id", "period"], name: "index_billing_records_on_organization_id_and_period", unique: true
     t.index ["organization_id"], name: "index_billing_records_on_organization_id"
+  end
+
+  create_table "customer_notes", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "author_id", null: false
+    t.integer "kind", default: 0, null: false
+    t.text "body", null: false
+    t.boolean "pinned", default: false, null: false
+    t.date "due_on"
+    t.datetime "completed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["kind", "completed_at", "due_on"], name: "index_customer_notes_on_kind_and_completed_at_and_due_on"
+    t.index ["organization_id", "created_at"], name: "index_customer_notes_on_organization_id_and_created_at"
   end
 
   create_table "doctor_locations", force: :cascade do |t|
@@ -161,6 +193,20 @@ ActiveRecord::Schema[7.2].define(version: 2026_05_08_212348) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["organization_id"], name: "index_locations_on_organization_id"
+  end
+
+  create_table "login_events", force: :cascade do |t|
+    t.bigint "user_id"
+    t.bigint "organization_id"
+    t.string "email"
+    t.boolean "success", null: false
+    t.string "failure_reason"
+    t.string "ip"
+    t.string "user_agent"
+    t.datetime "created_at", null: false
+    t.index ["created_at"], name: "index_login_events_on_created_at"
+    t.index ["organization_id", "created_at"], name: "index_login_events_on_organization_id_and_created_at"
+    t.index ["user_id", "created_at"], name: "index_login_events_on_user_id_and_created_at"
   end
 
   create_table "medical_records", force: :cascade do |t|
@@ -636,6 +682,13 @@ ActiveRecord::Schema[7.2].define(version: 2026_05_08_212348) do
     t.string "email_verification_token"
     t.datetime "email_verified_at"
     t.string "last_login_ip"
+    t.text "otp_secret"
+    t.datetime "otp_enabled_at"
+    t.bigint "otp_last_used_step"
+    t.jsonb "otp_backup_code_digests", default: [], null: false
+    t.datetime "last_seen_at"
+    t.datetime "last_login_at"
+    t.integer "backoffice_role"
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["email_verification_token"], name: "index_users_on_email_verification_token", unique: true
     t.index ["organization_id"], name: "index_users_on_organization_id"

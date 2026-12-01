@@ -27,6 +27,12 @@ class User < ApplicationRecord
   # Multitenant
   acts_as_tenant :organization
 
+  include TwoFactorAuthenticatable
+
+  # Rol interno del equipo Agendia en el backoffice (sólo aplica a superadmins).
+  # nil se trata como owner para no dejar sin acceso a los superadmins existentes.
+  enum :backoffice_role, { owner: 0, support: 1, sales: 2, finance: 3 }, prefix: :backoffice, validate: { allow_nil: true }
+
   # Asociaciones
   belongs_to :organization
   has_one    :doctor
@@ -42,6 +48,10 @@ class User < ApplicationRecord
   validates :last_name,  presence: true
   validates :role,       presence: true
   validates :status,     presence: true
+  validate  :superadmin_only_in_platform_org
+
+  # Roles que el administrador de una clínica puede asignar.
+  CLINIC_ASSIGNABLE_ROLES = %w[admin doctor receptionist].freeze
 
   # Callbacks
   before_create :generate_email_verification_token
@@ -52,6 +62,11 @@ class User < ApplicationRecord
   scope :patients,     -> { where(role: :patient) }
 
   # Helpers
+  def effective_backoffice_role
+    return nil unless superadmin?
+    (backoffice_role || "owner").to_s
+  end
+
   def email_verified?
     email_verified_at.present?
   end
@@ -89,5 +104,13 @@ class User < ApplicationRecord
   def generate_email_verification_token
     return if email_verified_at.present?
     self.email_verification_token = SecureRandom.urlsafe_base64(32)
+  end
+
+  # Defensa en profundidad: aunque un endpoint permita el campo role, nunca
+  # puede existir un superadmin fuera de la organización de plataforma.
+  def superadmin_only_in_platform_org
+    return unless superadmin?
+    org = ActsAsTenant.without_tenant { organization || Organization.find_by(id: organization_id) }
+    errors.add(:role, "no es válido") unless org&.platform?
   end
 end

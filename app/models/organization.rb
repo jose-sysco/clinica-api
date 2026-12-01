@@ -22,6 +22,14 @@
 #  updated_at     :datetime         not null
 #
 class Organization < ApplicationRecord
+  # Organizaciones internas de la plataforma: las únicas donde puede existir
+  # el rol superadmin.
+  PLATFORM_SLUGS = %w[sistema-superadmin clinicaportal-admin].freeze
+
+  def platform?
+    PLATFORM_SLUGS.include?(slug)
+  end
+
   # Logo upload
   has_one_attached :logo_file
 
@@ -70,7 +78,7 @@ class Organization < ApplicationRecord
   end
 
   def trial_appointments_remaining
-    [TRIAL_APPOINTMENTS_LIMIT - trial_appointments_used, 0].max
+    [ TRIAL_APPOINTMENTS_LIMIT - trial_appointments_used, 0 ].max
   end
 
   def trial_appointments_limit_reached?

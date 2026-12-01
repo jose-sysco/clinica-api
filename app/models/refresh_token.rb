@@ -30,6 +30,20 @@ class RefreshToken < ApplicationRecord
     token
   end
 
+  # Busca por el token en claro sin filtrar (incluye revocados/expirados).
+  def self.lookup(raw)
+    return nil if raw.blank?
+    find_by(token_digest: Digest::SHA256.hexdigest(raw))
+  end
+
+  # Revoca todas las sesiones vigentes del usuario (logout global, robo de
+  # token detectado, cambio de contraseña, activación de MFA).
+  def self.revoke_all_for(user, except: nil)
+    scope = where(user_id: user.id, revoked_at: nil)
+    scope = scope.where.not(id: except.id) if except
+    scope.update_all(revoked_at: Time.current)
+  end
+
   # ── Lifecycle ─────────────────────────────────────────────────────────────────
 
   def revoke!
