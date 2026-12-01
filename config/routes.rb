@@ -2,8 +2,12 @@ Rails.application.routes.draw do
   # ── Health check (sin auth — para load balancers y Docker healthcheck) ──────
   get "/health", to: "health#ping"
 
-  mount Rswag::Ui::Engine => "/api-docs"
-  mount Rswag::Api::Engine => "/api-docs"
+  # Swagger expone el mapa completo de la API: en producción sólo se monta
+  # si ENABLE_API_DOCS=true.
+  if !Rails.env.production? || ENV["ENABLE_API_DOCS"] == "true"
+    mount Rswag::Ui::Engine => "/api-docs"
+    mount Rswag::Api::Engine => "/api-docs"
+  end
   namespace :api do
     namespace :v1 do
       # Auth

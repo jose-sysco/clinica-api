@@ -22,7 +22,7 @@ class ApplicationController < ActionController::API
     begin
       decoded = JWT.decode(
         token,
-        ENV["DEVISE_JWT_SECRET_KEY"] || Rails.application.credentials.devise_jwt_secret_key,
+        Rails.application.config.x.jwt_secret,
         true,
         algorithm: "HS256"
       )
