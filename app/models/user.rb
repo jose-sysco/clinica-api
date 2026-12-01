@@ -27,6 +27,12 @@ class User < ApplicationRecord
   # Multitenant
   acts_as_tenant :organization
 
+  include TwoFactorAuthenticatable
+
+  # Rol interno del equipo Agendia en el backoffice (sólo aplica a superadmins).
+  # nil se trata como owner para no dejar sin acceso a los superadmins existentes.
+  enum :backoffice_role, { owner: 0, support: 1, sales: 2, finance: 3 }, prefix: :backoffice, validate: { allow_nil: true }
+
   # Asociaciones
   belongs_to :organization
   has_one    :doctor
@@ -52,6 +58,11 @@ class User < ApplicationRecord
   scope :patients,     -> { where(role: :patient) }
 
   # Helpers
+  def effective_backoffice_role
+    return nil unless superadmin?
+    (backoffice_role || "owner").to_s
+  end
+
   def email_verified?
     email_verified_at.present?
   end
