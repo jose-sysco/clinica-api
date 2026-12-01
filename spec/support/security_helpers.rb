@@ -54,4 +54,5 @@ end
 
 RSpec.configure do |config|
   config.include SecurityHelpers, type: :request
+  config.include ActiveSupport::Testing::TimeHelpers
 end

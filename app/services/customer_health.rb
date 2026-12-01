@@ -54,29 +54,29 @@ class CustomerHealth
     days = last_activity ? ((@now - last_activity) / 1.day).floor : nil
 
     recency = case days
-              when nil then 0
-              when 0..2 then 40
-              when 3..7 then 30
-              when 8..14 then 15
-              when 15..30 then 5
-              else 0
-              end
+    when nil then 0
+    when 0..2 then 40
+    when 3..7 then 30
+    when 8..14 then 15
+    when 15..30 then 5
+    else 0
+    end
 
     usage = if appts.zero?
               0
-            else
+    else
               trend = appts_prev.zero? ? 1.0 : (appts.to_f / appts_prev).clamp(0.0, 1.5) / 1.5
               (15 + 15 * trend).round
-            end
+    end
 
     adoption = users_total.zero? ? 0 : ((users_active.to_f / users_total).clamp(0.0, 1.0) * 20).round
     billing  = org.trial? || paid ? 10 : 0
 
     score = recency + usage + adoption + billing
     level = if score >= LEVELS[:healthy] then "healthy"
-            elsif score >= LEVELS[:attention] then "attention"
-            else "risk"
-            end
+    elsif score >= LEVELS[:attention] then "attention"
+    else "risk"
+    end
 
     Result.new(
       score: score, level: level, last_activity_at: last_activity,
