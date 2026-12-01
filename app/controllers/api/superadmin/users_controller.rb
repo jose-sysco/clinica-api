@@ -35,7 +35,10 @@ module Api
       end
 
       def update
-        if @member == current_user && (update_params.key?(:status) || update_params.key?(:backoffice_role))
+        changes_own_access = @member == current_user &&
+          ((update_params.key?(:status) && update_params[:status] != @member.status) ||
+           (update_params.key?(:backoffice_role) && update_params[:backoffice_role] != @member.effective_backoffice_role))
+        if changes_own_access
           render json: { error: "No puedes cambiar tu propio rol o estado." }, status: :unprocessable_entity
           return
         end

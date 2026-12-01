@@ -69,6 +69,9 @@ module Api
           trial_ends_at:        org.trial_ends_at,
           trial_days_remaining: org.trial_days_remaining,
           suspended_at:         org.suspended_at,
+          locked_price_monthly: org.locked_price_monthly&.to_f,
+          max_doctors_override: org.max_doctors_override,
+          max_patients_override: org.max_patients_override,
           created_at:           org.created_at,
           salesperson:          org.salesperson && { id: org.salesperson.id, name: org.salesperson.name }
         }
@@ -140,9 +143,16 @@ module Api
                       detail: "#{b.period.strftime('%Y-%m')} · #{b.currency} #{'%.2f' % b.amount_paid}" }
         end
 
-        AuditLog.where(organization_id: org.id).where.not(action: "impersonate.write").recent.limit(50).each do |a|
-          events << { at: a.created_at, type: "audit", title: AUDIT_TITLES.fetch(a.action, a.action),
-                      detail: a.reason, actor: a.actor_email }
+        # Las notas ya aparecen como tales; las escrituras durante soporte se
+        # resumen en el inicio/fin de la sesión.
+        AuditLog.where(organization_id: org.id)
+                .where.not(action: "impersonate.write")
+                .where.not("action LIKE 'backoffice.notes.%'")
+                .recent.limit(50).each do |a|
+          known  = AUDIT_TITLES.key?(a.action)
+          detail = a.reason.presence || (known ? nil : a.action.delete_prefix("backoffice."))
+          events << { at: a.created_at, type: "audit", title: AUDIT_TITLES.fetch(a.action, "Acción del equipo"),
+                      detail: detail, actor: a.actor_email }
         end
 
         org.customer_notes.includes(:author).order(created_at: :desc).limit(50).each do |n|
@@ -159,7 +169,8 @@ module Api
         "organization.export_backup"  => "Exportó respaldo de datos",
         "backoffice.organizations.update_license" => "Actualizó la licencia",
         "backoffice.billing.create"   => "Registró un pago",
-        "backoffice.billing.destroy"  => "Eliminó un pago"
+        "backoffice.billing.destroy"  => "Eliminó un pago",
+        "backoffice.organizations.create" => "Creó el cliente"
       }.freeze
     end
   end

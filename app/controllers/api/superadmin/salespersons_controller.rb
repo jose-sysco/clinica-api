@@ -1,7 +1,8 @@
 module Api
   module Superadmin
     class SalespersonsController < BaseController
-      before_action -> { require_backoffice_role!(:owner, :finance) }
+      before_action -> { require_backoffice_role!(:owner, :finance, :sales) }, only: :index
+      before_action -> { require_backoffice_role!(:owner, :finance) }, except: :index
 
       def index
         salespersons = Salesperson.order(:name)

@@ -35,7 +35,7 @@ RSpec.describe "Appointments API", type: :request do
       expect(response).to have_http_status(:ok)
       body = JSON.parse(response.body)
       expect(body["data"]).to be_an(Array)
-      expect(body["meta"]).to include("current_page", "total_count")
+      expect(body["pagination"]).to include("page", "count")
     end
 
     it "requiere autenticación" do
@@ -67,7 +67,7 @@ RSpec.describe "Appointments API", type: :request do
 
       expect(response).to have_http_status(:created)
       body = JSON.parse(response.body)
-      expect(body["data"]["attributes"]["reason"]).to eq("Consulta general")
+      expect(body["reason"]).to eq("Consulta general")
     end
 
     it "falla sin motivo (reason)" do
@@ -96,22 +96,27 @@ RSpec.describe "Appointments API", type: :request do
              scheduled_at: monday_at_10, ends_at: monday_at_10 + 30.minutes)
     end
 
-    it "actualiza el estado de pending a confirmed" do
-      patch "/api/v1/appointments/#{appt.id}",
-        params: { appointment: { status: "confirmed" } }.to_json,
-        headers: auth_headers(@token, org)
+    it "confirma una cita pendiente (PATCH /confirm)" do
+      patch "/api/v1/appointments/#{appt.id}/confirm", headers: auth_headers(@token, org)
 
       expect(response).to have_http_status(:ok)
       expect(appt.reload).to be_confirmed
     end
 
-    it "rechaza transición de estado inválida" do
-      appt.update_columns(status: 3) # completed
+    it "el update genérico no permite cambiar el estado (va por endpoints dedicados)" do
       patch "/api/v1/appointments/#{appt.id}",
-        params: { appointment: { status: "confirmed" } }.to_json,
+        params: { appointment: { status: "completed" } }.to_json,
         headers: auth_headers(@token, org)
 
+      expect(appt.reload).to be_pending
+    end
+
+    it "rechaza transición de estado inválida (completada -> confirmada)" do
+      appt.update_columns(status: 3) # completed
+      patch "/api/v1/appointments/#{appt.id}/confirm", headers: auth_headers(@token, org)
+
       expect(response).to have_http_status(:unprocessable_entity)
+      expect(appt.reload).to be_completed
     end
   end
 
@@ -120,16 +125,20 @@ RSpec.describe "Appointments API", type: :request do
       create(:appointment, organization: org, doctor: doctor, owner: owner, patient: patient)
     end
 
-    it "elimina la cita" do
+    it "las citas no se eliminan (se cancelan para conservar el historial)" do
       expect {
-        delete "/api/v1/appointments/#{appt.id}",
-          headers: auth_headers(@token, org)
-      }.to change(Appointment, :count).by(-1)
+        delete "/api/v1/appointments/#{appt.id}", headers: auth_headers(@token, org)
+      }.not_to change(Appointment, :count)
+      expect(response).to have_http_status(:not_found)
 
+      patch "/api/v1/appointments/#{appt.id}/cancel",
+        params: { cancellation_reason: "El paciente reprogramó" }.to_json,
+        headers: auth_headers(@token, org)
       expect(response).to have_http_status(:ok)
+      expect(appt.reload).to be_cancelled
     end
 
-    it "retorna 404 para cita de otra organización" do
+    it "retorna 404 al cancelar una cita de otra organización" do
       # Rails 8.1 conserva el tenant fijado en el before del test tras cada
       # request, así que los datos de otra organización se crean sin tenant.
       other_appt = ActsAsTenant.without_tenant do
@@ -137,7 +146,7 @@ RSpec.describe "Appointments API", type: :request do
         create(:appointment, organization: other_org)
       end
 
-      delete "/api/v1/appointments/#{other_appt.id}",
+      patch "/api/v1/appointments/#{other_appt.id}/cancel",
         headers: auth_headers(@token, org)
 
       expect(response).to have_http_status(:not_found)

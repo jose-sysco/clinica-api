@@ -41,12 +41,13 @@ RSpec.describe "Auth API", type: :request do
     end
 
     context "con slug de organización incorrecto" do
-      it "retorna 401" do
+      it "retorna 404" do
         post "/api/v1/auth/sign_in",
           params: { user: { email: user.email, password: "Password123!" } }.to_json,
           headers: { "Content-Type" => "application/json", "X-Organization-Slug" => "org-que-no-existe" }
 
-        expect(response).to have_http_status(:unauthorized)
+        expect(response).to have_http_status(:not_found)
+        expect(JSON.parse(response.body)).not_to include("token")
       end
     end
   end
@@ -62,11 +63,12 @@ RSpec.describe "Auth API", type: :request do
       expect(response).to have_http_status(:ok)
     end
 
-    it "retorna 401 sin token" do
-      delete "/api/v1/auth/sign_out",
-        headers: json_headers(org)
+    it "sin sesión es idempotente: responde ok y no revoca nada" do
+      expect {
+        delete "/api/v1/auth/sign_out", headers: json_headers(org)
+      }.not_to change(JwtDenylist, :count)
 
-      expect(response).to have_http_status(:unauthorized)
+      expect(response).to have_http_status(:ok)
     end
   end
 
@@ -76,7 +78,7 @@ RSpec.describe "Auth API", type: :request do
 
       expect(response).to have_http_status(:ok)
       body = JSON.parse(response.body)
-      expect(body["slug"]).to eq(org.slug)
+      expect(body["organizations"].map { |o| o["slug"] }).to eq([ org.slug ])
     end
 
     it "retorna 404 si el email no existe" do

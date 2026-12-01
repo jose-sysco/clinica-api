@@ -24,7 +24,7 @@ RSpec.describe "Inventory API", type: :request do
       expect(response).to have_http_status(:ok)
       body = JSON.parse(response.body)
       expect(body["data"]).to be_an(Array)
-      expect(body["meta"]).to include("total_count")
+      expect(body["pagination"]).to include("count")
     end
 
     it "requiere autenticación" do
@@ -56,7 +56,7 @@ RSpec.describe "Inventory API", type: :request do
 
       expect(response).to have_http_status(:created)
       body = JSON.parse(response.body)
-      expect(body["data"]["attributes"]["name"]).to eq("Amoxicilina 500mg")
+      expect(body["name"]).to eq("Amoxicilina 500mg")
     end
 
     it "falla sin nombre" do
@@ -67,12 +67,13 @@ RSpec.describe "Inventory API", type: :request do
       expect(response).to have_http_status(:unprocessable_entity)
     end
 
-    it "falla con stock negativo" do
+    it "no permite fijar el stock al crear (sólo cambia con movimientos registrados)" do
       post "/api/v1/inventory",
-        params: valid_params.deep_merge(product: { current_stock: -1 }).to_json,
+        params: valid_params.deep_merge(product: { current_stock: 999 }).to_json,
         headers: auth_headers(@token, org)
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:created)
+      expect(JSON.parse(response.body)["current_stock"].to_f).to eq(0)
     end
   end
 
@@ -85,11 +86,13 @@ RSpec.describe "Inventory API", type: :request do
 
       expect(response).to have_http_status(:ok)
       body = JSON.parse(response.body)
-      expect(body["data"]["id"]).to eq(product.id.to_s)
+      expect(body["id"]).to eq(product.id)
     end
 
     it "retorna 404 para producto de otra organización" do
-      other_product = create(:product, organization: create(:organization, :enterprise))
+      other_product = ActsAsTenant.without_tenant do
+        create(:product, organization: create(:organization, :enterprise))
+      end
 
       get "/api/v1/inventory/#{other_product.id}",
         headers: auth_headers(@token, org)
@@ -123,19 +126,57 @@ RSpec.describe "Inventory API", type: :request do
 
       expect(response).to have_http_status(:ok)
       body = JSON.parse(response.body)
-      expect(body["data"].length).to eq(1)
+      expect(body["low_stock"].length).to eq(1)
     end
   end
 
   describe "plan insuficiente" do
     it "bloquea el acceso a organizaciones que no son Enterprise" do
-      basic_org   = create(:organization, :basic)
-      basic_admin = create(:user, organization: basic_org)
+      basic_org, basic_admin = ActsAsTenant.without_tenant do
+        o = create(:organization, :basic)
+        [ o, create(:user, organization: o) ]
+      end
       basic_token = sign_in_as(basic_admin, basic_org)
 
       get "/api/v1/inventory", headers: auth_headers(basic_token, basic_org)
 
       expect(response).to have_http_status(:forbidden).or have_http_status(:payment_required)
+    end
+  end
+
+  describe "permisos por rol" do
+    it "recepción no puede ver ni modificar el inventario" do
+      receptionist = ActsAsTenant.with_tenant(org) { create(:user, :receptionist, organization: org) }
+      token = sign_in_as(receptionist, org)
+
+      get "/api/v1/inventory", headers: auth_headers(token, org)
+      expect(response).to have_http_status(:forbidden)
+
+      post "/api/v1/inventory", params: { product: { name: "X", unit: "caja", min_stock: 1 } }.to_json,
+                                headers: auth_headers(token, org)
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "un doctor sólo puede usar el buscador de productos" do
+      doc_user = ActsAsTenant.with_tenant(org) { create(:user, :doctor, organization: org) }
+      token = sign_in_as(doc_user, org)
+
+      get "/api/v1/inventory/search", params: { q: "a" }, headers: auth_headers(token, org)
+      expect(response).to have_http_status(:ok)
+
+      get "/api/v1/inventory", headers: auth_headers(token, org)
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "los movimientos de stock también exigen plan y rol" do
+      product = create(:product, organization: org)
+      receptionist = ActsAsTenant.with_tenant(org) { create(:user, :receptionist, organization: org) }
+      token = sign_in_as(receptionist, org)
+
+      post "/api/v1/inventory/#{product.id}/movements",
+        params: { stock_movement: { movement_type: "entry", quantity: 10 } }.to_json,
+        headers: auth_headers(token, org)
+      expect(response).to have_http_status(:forbidden)
     end
   end
 end
