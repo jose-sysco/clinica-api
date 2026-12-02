@@ -11,6 +11,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | **Base de datos** (PostgreSQL) | Supabase | Free | `jzxymuminlzbmpbyczqz.supabase.co` |
 | **Redis / Sidekiq** | Upstash | Free Tier (500k cmds/mes) | `apparent-molly-68087.upstash.io` |
 | **Uptime monitoring** | UptimeRobot | Free | Apuntar a `GET /ping` (no a `/health`) |
+| **Archivos** (ActiveStorage) | Supabase Storage (S3) | Free | bucket privado `agendia-files` |
+
+**Despliegue:** Render y Vercel despliegan desde `main`. Flujo: rama `feature/*` → `development` → `main`. Publicar primero la API (esperar a que responda la versión nueva) y después el portal. El contenedor corre `db:prepare` al arrancar. No hacer push/merge a `development` o `main` sin que el usuario lo pida.
 
 ## Commands
 
@@ -62,6 +65,17 @@ docker compose up            # Start API + PostgreSQL + Redis + Sidekiq
 1. `ApplicationController` authenticates via JWT, validates `X-Organization-Slug` header, sets tenant with `acts_as_tenant`, and sets `Time.zone` from the organization's timezone.
 2. Pundit policies enforce role-based access (`admin`, `doctor`, `receptionist`, `patient`, `superadmin`).
 3. Suspended organizations (`org.suspended_at`) and trial-expired tenants (blocks writes, allows reads) are gated in `ApplicationController`.
+
+## Backoffice, seguridad y archivos
+
+- **Backoffice** = `/api/superadmin/*` (`Api::Superadmin::BaseController`). Sesión propia con cookies `agendia_sa_*`, MFA TOTP obligatorio, roles internos `owner | support | sales | finance` (`require_backoffice_role!`). Acciones sensibles: `require_reason!` (motivo ≥ 10 caracteres) y `require_recent_mfa!` (step-up de 5 min).
+- **Auditoría:** toda escritura del backoffice se registra sola (`audit_write_action`). En cada acción nueva llamar `audit_summary!("texto legible de qué cambió")` antes de responder; usar `@audit_organization_id` para ligarla al cliente. Agregar el título en `AUDIT_TITLES` (customers_controller) y la etiqueta en `auditoria/page.js` del portal.
+- **Sesiones:** para cerrar todas las sesiones de un usuario usar `user.revoke_all_sessions!` (revoca refresh tokens y deja sin efecto los access tokens emitidos antes vía `users.sessions_revoked_at` + claim `iat`). `RefreshToken.revoke_all_for` solo no basta: el access token seguiría vivo hasta 1 h.
+- **Funciones:** consultar siempre `organization.feature?(:key)` / `enabled_features` (incluye `feature_overrides` por cliente con vencimiento). Nunca leer `PlanConfiguration` directo para decidir acceso.
+- **Archivos:** al adjuntar archivos usar `StorageKeys` para la ruta (`<org_id>/logo/...`, `<org_id>/pacientes/<patient_id>/expedientes/<id>/...`), sólo ids y token aleatorio. Las subidas deben pasar por `require_persistent_storage!` (concern `PersistentStorage`). Validar llaves con `bin/rails storage:check`.
+- **Correos:** heredar de `ApplicationMailer` (registra cada envío en `EmailLog`). En desarrollo se usa `letter_opener` (abre el correo en el navegador del usuario) y `raise_delivery_errors = false`; en producción `true`.
+- **CSV:** `Api::Superadmin::ExportsController` (BOM UTF-8, celdas que empiezan con `= + - @` se escapan, permisos por rol, cada exportación auditada).
+- **Organizaciones de plataforma** (`Organization::PLATFORM_SLUGS`) no son clientes: excluirlas de cobros, reportes y listados (`Organization.customers`).
 
 ## Multi-tenancy Rules
 
@@ -200,12 +214,11 @@ Key env vars (see `.env.example` for full list):
 
 ```
 DATABASE_URL                 # PostgreSQL connection
-DEVISE_JWT_SECRET_KEY        # Generate with: rails secret
-REDIS_URL                    # Redis connection (Sidekiq)
-FRONTEND_URL                 # CORS allowed origin (Next.js)
-AWS_ACCESS_KEY_ID / SECRET   # S3 for ActiveStorage (prod)
-SIDEKIQ_WEB_USERNAME/PASSWORD # Sidekiq UI auth (prod)
-SMTP_*                       # Email delivery
+FRONTEND_URL                 # CORS / orígenes de confianza (portal y backoffice)
+RESEND_API_KEY | SMTP_*      # Email delivery
+STORAGE_ENDPOINT             # https://<proyecto>.storage.supabase.co/storage/v1/s3 (activa Supabase Storage en prod)
+STORAGE_REGION / STORAGE_BUCKET / STORAGE_ACCESS_KEY_ID / STORAGE_SECRET_ACCESS_KEY
+SUPERADMIN_ALLOWED_IPS       # Opcional: restringe el backoffice por IP
 ```
 
 ## API Documentation

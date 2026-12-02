@@ -67,7 +67,7 @@ module Api
           return
         end
 
-        org.logo_file.attach(file)
+        org.logo_file.attach(StorageKeys.upload(file, StorageKeys.logo(org)))
 
         render json: {
           logo_url: rails_blob_url(org.logo_file, host: request.base_url)

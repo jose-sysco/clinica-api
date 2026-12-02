@@ -11,11 +11,11 @@ API REST SaaS multitenant para gestión de clínicas. Construida con **Rails 7.2
 | Framework | Rails 7.2 (API mode) |
 | Base de datos | PostgreSQL |
 | Servidor | Puma |
-| Auth | Devise + devise-jwt (JWT en cookies/headers) |
+| Auth | Devise (contraseñas) + JWT propio (`AccessToken`) en cookies httpOnly o `Authorization: Bearer` |
 | Multitenancy | acts_as_tenant (por `organization_id`) |
 | Autorización | Pundit (policies por recurso) |
-| Jobs | Sidekiq + Redis |
-| Archivos | ActiveStorage (disco local en dev, S3 en prod) |
+| Jobs | Solid Queue |
+| Archivos | ActiveStorage: disco local en dev, **Supabase Storage** (protocolo S3, bucket privado) en prod |
 | Paginación | Pagy (~9.0) |
 | CORS | rack-cors |
 | Rate limiting | rack-attack |
@@ -111,17 +111,67 @@ GET    dashboard/reports        # Reportes (requiere feature "reports")
 GET    search                   # Búsqueda global
 ```
 
-### Superadmin (`/api/superadmin/`)
+GET    announcements            # Avisos vigentes del equipo Agendia para la clínica
 ```
-GET    dashboard/stats
-resources :organizations        # Con: update_license
-resources :users
-resources :plan_configurations  # Editar features por plan
+
+### Backoffice (`/api/superadmin/`)
+
+Usado por el portal en `/backoffice`. Sesión propia (cookies `agendia_sa_*`, 15 min / máx. 12 h), **MFA TOTP obligatorio** y roles internos (`owner`, `support`, `sales`, `finance`). Toda escritura queda en `AuditLog`.
+
+```
+POST   auth/sign_in | auth/mfa | auth/refresh | auth/step_up    DELETE auth/sign_out
+GET    me    GET mfa   POST mfa/setup | mfa/enable | mfa/backup_codes
+
+GET    overview | platform | collections | tasks | audit_logs
+POST   platform/jobs/:id/retry          DELETE platform/jobs/:id
+resources :customers (index, show) + notes        # Ficha 360° de cada clínica
+resources :organizations (index, show, create, update)
+  PATCH  :id/update_license                       # Plan, estado, precio, inicio de cobro
+  PATCH  :id/update_features                      # Funciones por cliente (excepciones al plan)
+  POST   :id/impersonate                          # Entrar como cliente (motivo + MFA reciente)
+  POST   :id/export_backup                        # Datos clínicos (sólo owner, motivo + MFA reciente)
+resources :support_users (index, show, update)    # Soporte de usuarios de todas las clínicas
+  POST   :id/resend_verification | verify_email | send_password_reset | unlock | sign_out_all
+resources :announcements (index, create, update, destroy)
+resources :email_logs (index)                     # Historial de correos enviados
+GET    exports/:kind                              # CSV: customers, payments, users, audit_logs, email_logs
+resources :users                                  # Equipo Agendia (+ change_password, reset_mfa)
+resources :plan_configurations, :billing, :salespersons (+ payments)
+GET    reports/commissions
 ```
 
 ---
 
-## Jobs (Sidekiq)
+## Seguridad
+
+- **Sesión con cookies httpOnly** (`X-Auth-Mode: cookie`) + verificación de `Origin` en escrituras (CSRF). Los clientes con `Authorization: Bearer` siguen funcionando.
+- **Access tokens** (`app/services/access_token.rb`): JWT HS256 con `sub`, `org`, `jti`, `iat`, `exp`. Revocables por `jti` (`JwtDenylist`) o todos a la vez con `User#revoke_all_sessions!` (marca `users.sessions_revoked_at`; los tokens con `iat` anterior dejan de valer al instante). Se usa al cerrar sesiones desde soporte, desactivar usuarios, cambiar contraseñas por terceros, reiniciar MFA y al detectar reuso de refresh token.
+- **Refresh tokens** rotativos con detección de reuso (`RefreshToken`).
+- **Rate limiting** con rack-attack (`config/initializers/rack_attack.rb`). El bloqueo de login por correo se consulta/reinicia con `LoginThrottle`.
+- **Funciones por plan** aplicadas en la API (`Organization#feature?` / `enabled_features`), más **excepciones por cliente** en `organizations.feature_overrides` (`{ "inventory" => { "enabled" => true, "until" => "2027-01-31" } }`); al vencer vuelven al plan. Las funciones base (`PlanConfiguration::ALWAYS_ON`) nunca se quitan.
+- **Auditoría** (`AuditLog`, inmutable): cada escritura del backoffice guarda `metadata.summary` con un resumen legible del cambio (`audit_summary!` en el controlador).
+- **Historial de correos** (`EmailLog`): `ApplicationMailer` registra cada envío (enviado / falló con error).
+
+---
+
+## Archivos (Supabase Storage)
+
+En producción los archivos van a Supabase Storage (servicio `supabase` en `config/storage.yml`, protocolo S3, **bucket privado**; el navegador los recibe con URLs firmadas de corta duración vía `rails_blob_url`). El disco de Render se borra en cada deploy: **sin `STORAGE_*` configurado, producción rechaza las subidas** (`PersistentStorage`, 503 `storage_unavailable`).
+
+Rutas en el bucket (`app/services/storage_keys.rb`), sólo con ids y nombre aleatorio (el nombre original vive en la base):
+
+```
+<org_id>/logo/<token>
+<org_id>/pacientes/<patient_id>/expedientes/<medical_record_id>/<token>
+```
+
+Al subir archivos nuevos usar siempre `StorageKeys` (p. ej. `attach(StorageKeys.upload(file, StorageKeys.logo(org)))`).
+
+Validar las llaves: `bin/rails storage:check` (sube, lee, prueba la URL firmada, confirma que el bucket es privado y borra). En el backoffice, Plataforma → "Archivos" hace una prueba de escritura real.
+
+---
+
+## Jobs (Solid Queue)
 
 | Job | Trigger | Descripción |
 |-----|---------|-------------|
@@ -163,9 +213,19 @@ Cada recurso tiene su policy en `app/policies/`. Roles definidos en `Application
 
 ```env
 DATABASE_URL=postgresql://...
-DEVISE_JWT_SECRET_KEY=...
-REDIS_URL=redis://localhost:6379
 RAILS_MASTER_KEY=...
+FRONTEND_URL=https://agendia.sysco.com.gt      # CORS y orígenes de confianza
+RESEND_API_KEY=...                             # o SMTP_HOST / SMTP_* para correo
+MAILER_FROM=...
+
+# Archivos (Supabase Storage, protocolo S3)
+STORAGE_ENDPOINT=https://<proyecto>.storage.supabase.co/storage/v1/s3
+STORAGE_REGION=us-east-2
+STORAGE_BUCKET=agendia-files
+STORAGE_ACCESS_KEY_ID=...
+STORAGE_SECRET_ACCESS_KEY=...
+
+SUPERADMIN_ALLOWED_IPS=                        # opcional: lista de IPs/rangos para el backoffice
 ```
 
 ---
@@ -176,5 +236,15 @@ RAILS_MASTER_KEY=...
 bundle install
 rails db:create db:migrate db:seed
 rails s -p 3010          # http://localhost:3010
-bundle exec sidekiq      # Worker de jobs
+bin/jobs                 # Worker de Solid Queue
+bundle exec rspec        # Tests
+bin/rails storage:check  # Probar el almacenamiento de Supabase
 ```
+
+---
+
+## Despliegue
+
+- **Render despliega la API desde `main`**; Vercel despliega el portal desde `main`. El trabajo se hace en ramas `feature/*` → `development` → `main`.
+- Publicar **primero la API** y esperar a que esté viva antes de publicar el portal.
+- Al arrancar, el contenedor corre `bin/rails db:prepare` (las migraciones se aplican solas).

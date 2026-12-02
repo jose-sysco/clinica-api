@@ -27,7 +27,7 @@ module Api
           return render json: { error: "Límite de #{MedicalRecord::MAX_ATTACHMENTS} archivos por expediente" }, status: :unprocessable_entity
         end
 
-        files.each { |f| @record.attachments.attach(f) }
+        files.each { |f| @record.attachments.attach(StorageKeys.upload(f, StorageKeys.medical_record_attachment(@record))) }
 
         if @record.valid?
           render json: attachments_json(@record), status: :created
