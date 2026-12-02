@@ -1,6 +1,9 @@
 module Api
   module Superadmin
     class SalespersonsController < BaseController
+      before_action -> { require_backoffice_role!(:owner, :finance, :sales) }, only: :index
+      before_action -> { require_backoffice_role!(:owner, :finance) }, except: :index
+
       def index
         salespersons = Salesperson.order(:name)
         render json: salespersons.map { |s| salesperson_json(s) }
@@ -9,6 +12,7 @@ module Api
       def create
         sp = Salesperson.new(salesperson_params)
         sp.save!
+        audit_summary!("Vendedor nuevo: #{sp.name}")
         render json: salesperson_json(sp), status: :created
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
@@ -17,6 +21,8 @@ module Api
       def update
         sp = Salesperson.find(params[:id])
         sp.update!(salesperson_params)
+        changed = sp.saved_changes.keys - %w[updated_at]
+        audit_summary!("Vendedor #{sp.name}: #{changed.any? ? "cambió #{changed.map { |c| SALESPERSON_FIELDS.fetch(c, c) }.join(', ')}" : 'sin cambios'}")
         render json: salesperson_json(sp)
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
@@ -25,10 +31,14 @@ module Api
       def destroy
         sp = Salesperson.find(params[:id])
         sp.update!(active: false)
+        audit_summary!("Vendedor desactivado: #{sp.name}")
         render json: salesperson_json(sp)
       end
 
       private
+
+      SALESPERSON_FIELDS = { "name" => "nombre", "email" => "correo", "phone" => "teléfono",
+                             "active" => "estado", "commission_by_plan" => "comisiones" }.freeze
 
       def salesperson_params
         base = params.permit(:name, :email, :phone, :active)

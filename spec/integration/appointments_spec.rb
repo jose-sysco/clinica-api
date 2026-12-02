@@ -1,6 +1,8 @@
 require 'swagger_helper'
 
 RSpec.describe 'Appointments API', type: :request do
+  include_context 'swagger api'
+
   path '/api/v1/appointments' do
     get 'Lista de citas' do
       tags 'Appointments'
@@ -55,10 +57,15 @@ RSpec.describe 'Appointments API', type: :request do
       }
 
       response '201', 'Cita creada' do
+        let(:body) do
+          { appointment: { doctor_id: doctor.id, patient_id: patient.id, owner_id: owner.id,
+                           scheduled_at: slot_at.iso8601, appointment_type: 'first_visit', reason: 'Revisión general' } }
+        end
         run_test!
       end
 
       response '422', 'Error de validación' do
+        let(:body) { { appointment: { doctor_id: doctor.id, patient_id: patient.id, owner_id: owner.id, scheduled_at: slot_at.iso8601, appointment_type: 'first_visit', reason: '' } } }
         schema type: :object,
           properties: {
             errors: { type: :array, items: { type: :string } }
@@ -76,6 +83,7 @@ RSpec.describe 'Appointments API', type: :request do
       parameter name: :id, in: :path, type: :integer, required: true
 
       response '200', 'Cita confirmada' do
+        let(:id) { appointment.id }
         schema type: :object, properties: { message: { type: :string } }
         run_test!
       end
@@ -98,6 +106,8 @@ RSpec.describe 'Appointments API', type: :request do
       }
 
       response '200', 'Cita cancelada' do
+        let(:id)   { appointment.id }
+        let(:body) { { cancelled_by: 'cancelled_by_patient', cancellation_reason: 'No puedo asistir' } }
         schema type: :object, properties: { message: { type: :string } }
         run_test!
       end

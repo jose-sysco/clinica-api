@@ -1,6 +1,8 @@
 module Api
   module Superadmin
     class ReportsController < BaseController
+      before_action -> { require_backoffice_role!(:owner, :finance, :sales) }
+
       def commissions
         ActsAsTenant.without_tenant do
           month = params[:month].presence || Time.current.strftime("%Y-%m")
@@ -14,7 +16,7 @@ module Api
             active_orgs = sp.organizations
               .where(status: :active)
               .where.not(plan: :trial)
-              .where.not(slug: "sistema-superadmin")
+              .where.not(slug: Organization::PLATFORM_SLUGS)
               .where("DATE(created_at) <= ?", period_start.end_of_month)
 
             orgs_data = active_orgs.map do |org|
@@ -53,7 +55,7 @@ module Api
             .where(salesperson_id: nil)
             .where(status: :active)
             .where.not(plan: :trial)
-            .where.not(slug: "sistema-superadmin")
+            .where.not(slug: Organization::PLATFORM_SLUGS)
             .where("DATE(created_at) <= ?", period_start.end_of_month)
             .map do |org|
               price = org.locked_price_monthly.presence&.to_f ||

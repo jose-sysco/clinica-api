@@ -8,6 +8,13 @@ FactoryBot.define do
     password_confirmation { "Password123!" }
     role   { :admin }
     status { :active }
+    # El login exige correo verificado; los usuarios de prueba lo traen
+    # verificado salvo que se use el trait :unverified.
+    email_verified_at { Time.current }
+
+    trait :unverified do
+      email_verified_at { nil }
+    end
 
     trait :doctor do
       role { :doctor }

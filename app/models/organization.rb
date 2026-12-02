@@ -30,6 +30,30 @@ class Organization < ApplicationRecord
     PLATFORM_SLUGS.include?(slug)
   end
 
+  # Clientes reales (excluye las organizaciones internas de la plataforma)
+  scope :customers, -> { where.not(slug: PLATFORM_SLUGS) }
+
+  has_many :customer_notes, dependent: :destroy
+  has_many :login_events,   dependent: :delete_all
+
+  # ¿Se le cobra este mes (Date, primer día del mes)? Sólo desde el inicio de
+  # cobro (no los meses en que no existía o estaba en prueba), nunca en
+  # prueba/inactivo, y si está suspendido sólo hasta el mes de suspensión.
+  def billable_period?(period)
+    return false if trial? || inactive? || billing_starts_on.nil?
+    return false if period < billing_starts_on.beginning_of_month
+    return false if suspended? && suspended_at && period > suspended_at.to_date.beginning_of_month
+
+    true
+  end
+
+  # Precio mensual vigente (GTQ): precio pactado o el del plan.
+  def monthly_price(plan_configs = nil)
+    return 0.0 if trial?
+    config = plan_configs ? plan_configs[plan.to_s] : PlanConfiguration.find_by(plan: plan)
+    (locked_price_monthly.presence || config&.price_monthly).to_f
+  end
+
   # Logo upload
   has_one_attached :logo_file
 
@@ -58,6 +82,9 @@ class Organization < ApplicationRecord
   validates :name,       presence: true
   validates :slug,       presence: true, uniqueness: true, format: { with: /\A[a-z0-9\-]+\z/, message: "solo letras minúsculas, números y guiones" }
   validates :subdomain,  presence: true, uniqueness: true
+  # Los slugs de plataforma no se pueden registrar como clínica (sólo los crea
+  # el seed de producción / la consola).
+  validate  :platform_slug_reserved, on: :create
   validates :email,      presence: true, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
   validates :clinic_type, presence: true
   validates :status,      presence: true
@@ -103,6 +130,11 @@ class Organization < ApplicationRecord
     PlanConfiguration.features_for(plan)
   end
 
+  # ¿La licencia actual incluye esta función? (lo que se configura en /planes)
+  def feature?(key)
+    enabled_features.include?(key.to_s)
+  end
+
   def effective_max_doctors
     max_doctors_override || PlanConfiguration.find_by(plan: plan)&.max_doctors
   end
@@ -121,7 +153,7 @@ class Organization < ApplicationRecord
 
   def set_trial_period
     # La org de administración del sistema nunca tiene trial
-    return if slug == "sistema-superadmin"
+    return if platform?
     self.trial_ends_at = 15.days.from_now
     self.plan = :trial
   end
@@ -150,5 +182,18 @@ class Organization < ApplicationRecord
 
     self.locked_price_monthly     = config.price_monthly
     self.locked_price_monthly_usd = config.price_monthly_usd
+  end
+
+  def platform_slug_reserved
+    return unless PLATFORM_SLUGS.include?(slug) || PLATFORM_SLUGS.include?(subdomain)
+    errors.add(:base, "Ese nombre no está disponible") unless @allow_platform_slug
+  end
+
+  public
+
+  # Sólo para seeds/consola: permite crear la organización de plataforma.
+  def allow_platform_slug!
+    @allow_platform_slug = true
+    self
   end
 end

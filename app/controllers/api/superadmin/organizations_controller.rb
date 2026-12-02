@@ -1,6 +1,16 @@
 module Api
   module Superadmin
     class OrganizationsController < BaseController
+      IMPERSONATION_TTL = 30.minutes
+
+      before_action -> { require_backoffice_role!(:owner, :sales) },           only: :create
+      before_action -> { require_backoffice_role!(:owner, :finance, :sales) }, only: :update_license
+      before_action -> { require_backoffice_role!(:owner, :support) },         only: :impersonate
+      before_action -> { require_backoffice_role!(:owner) },                   only: :export_backup
+      before_action :require_recent_mfa!, only: %i[impersonate export_backup]
+      before_action :require_reason!,     only: %i[impersonate export_backup]
+      before_action :load_organization,   only: %i[update_license impersonate export_backup]
+
       def index
         ActsAsTenant.without_tenant do
           orgs = Organization.order(created_at: :desc)
@@ -49,79 +59,82 @@ module Api
             )
             admin.save!
           end
+          @audit_organization_id = org.id
+          audit_summary!("Cliente nuevo: #{org.name} · plan #{LICENSE_VALUES.dig(:plan, org.plan) || org.plan}")
           render json: org_detail_json(org), status: :created
         end
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
       end
 
+      # GET|POST /api/superadmin/organizations/:id/export_backup?reason=...
+      # Exporta datos clínicos (PHI): sólo owner, con motivo y MFA reciente.
       def export_backup
         require "zip"
         require "csv"
 
-        ActsAsTenant.without_tenant do
-          org = Organization.find(params[:id])
-          tz  = org.timezone
+        org = @organization
+        tz  = org.timezone
+        counts = {}
 
-          zip_data = ActsAsTenant.with_tenant(org) do
-            buffer = Zip::OutputStream.write_buffer do |zip|
-              zip.put_next_entry("pacientes.csv")
-              zip.write(patients_csv(tz))
+        zip_data = ActsAsTenant.with_tenant(org) do
+          counts = { patients: Patient.count, appointments: Appointment.count, medical_records: MedicalRecord.count }
+          buffer = Zip::OutputStream.write_buffer do |zip|
+            zip.put_next_entry("pacientes.csv")
+            zip.write(patients_csv(tz))
 
-              zip.put_next_entry("citas.csv")
-              zip.write(appointments_csv(tz))
+            zip.put_next_entry("citas.csv")
+            zip.write(appointments_csv(tz))
 
-              zip.put_next_entry("expedientes.csv")
-              zip.write(medical_records_csv(tz))
-            end
-            buffer.string
+            zip.put_next_entry("expedientes.csv")
+            zip.write(medical_records_csv(tz))
           end
-
-          filename = "backup_#{org.slug}_#{Date.today.strftime('%Y%m%d')}.zip"
-          send_data zip_data, filename: filename, type: "application/zip", disposition: "attachment"
+          buffer.string
         end
+
+        AuditLog.record!(action: "organization.export_backup", actor: current_user, request: request,
+                         organization: org, auditable: org, reason: @reason, metadata: counts)
+
+        filename = "backup_#{org.slug}_#{Date.today.strftime('%Y%m%d')}.zip"
+        send_data zip_data, filename: filename, type: "application/zip", disposition: "attachment"
       end
 
+      # POST /api/superadmin/organizations/:id/impersonate  { reason }
+      # Abre una sesión de 30 min en el portal como el administrador de la
+      # clínica. La sesión lleva la marca del superadmin (claim imp), todo lo
+      # que modifique queda auditado y no se emite refresh token.
       def impersonate
-        ActsAsTenant.without_tenant do
-          org   = Organization.find(params[:id])
-          admin = org.users.find_by(role: :admin, status: :active)
+        org   = @organization
+        admin = ActsAsTenant.without_tenant { org.users.find_by(role: :admin, status: :active) }
 
-          unless admin
-            render json: { error: "No hay un administrador activo en esta organización" }, status: :unprocessable_entity
-            return
-          end
-
-          jti     = SecureRandom.uuid
-          payload = {
-            sub: admin.id.to_s,
-            jti: jti,
-            exp: 1.hour.from_now.to_i,
-            org: org.id
-          }
-          token = JWT.encode(payload, jwt_secret, "HS256")
-
-          render json: {
-            token:             token,
-            organization_slug: org.slug,
-            organization_name: org.name,
-            organization_id:   org.id,
-            user: {
-              id:        admin.id,
-              full_name: admin.full_name,
-              email:     admin.email,
-              role:      admin.role
-            }
-          }
+        unless admin
+          render json: { error: "No hay un administrador activo en esta organización" }, status: :unprocessable_entity
+          return
         end
+
+        log = AuditLog.record!(action: "impersonate.start", actor: current_user, request: request,
+                               organization: org, auditable: admin, reason: @reason,
+                               metadata: { as_user_id: admin.id, as_email: admin.email })
+
+        @skip_generic_audit = true # ya quedó registrado como impersonate.start
+        token = AccessToken.issue(admin, ttl: IMPERSONATION_TTL, imp: current_user.id, imp_log: log.id)
+        set_auth_cookies(scope: :tenant, access_token: token, access_ttl: IMPERSONATION_TTL)
+
+        render json: {
+          organization_slug: org.slug,
+          organization_name: org.name,
+          organization_id:   org.id,
+          expires_at:        IMPERSONATION_TTL.from_now,
+          user: { id: admin.id, full_name: admin.full_name, email: admin.email, role: admin.role }
+        }
       end
 
       def update_license
         ActsAsTenant.without_tenant do
-          org = Organization.find(params[:id])
+          org = @organization
 
           # Snapshot of fields before the update for the audit log
-          tracked_fields = %i[plan status trial_ends_at suspended_at locked_price_monthly locked_price_monthly_usd max_doctors_override max_patients_override salesperson_id]
+          tracked_fields = %i[plan status trial_ends_at suspended_at locked_price_monthly locked_price_monthly_usd max_doctors_override max_patients_override salesperson_id billing_starts_on]
           before_snapshot = tracked_fields.index_with { |f| org.public_send(f).to_s }
 
           updates = {}
@@ -166,6 +179,15 @@ module Api
             end
           end
 
+          # Inicio de cobro: explícito (YYYY-MM) o, al pasar de prueba a pago,
+          # el mes de la conversión.
+          if params[:billing_starts_on].present?
+            year, month = params[:billing_starts_on].to_s.split("-").map(&:to_i)
+            updates[:billing_starts_on] = Date.new(year, month, 1)
+          elsif org.trial? && params[:plan].present? && params[:plan] != "trial" && org.billing_starts_on.nil?
+            updates[:billing_starts_on] = Date.current.beginning_of_month
+          end
+
           org.update!(updates)
 
           # Build diff for audit log
@@ -175,6 +197,8 @@ module Api
 
             h[field] = { from: before_snapshot[field], to: after_snapshot[field] }
           end
+
+          audit_summary!(license_change_summary(diff, params[:notes]))
 
           if diff.any? || params[:notes].present?
             LicenseChangeLog.create!(
@@ -189,6 +213,8 @@ module Api
         end
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
+      rescue Date::Error
+        render json: { errors: [ "Fecha de inicio de cobro inválida (usa AAAA-MM)" ] }, status: :unprocessable_entity
       end
 
       def license_logs
@@ -214,6 +240,41 @@ module Api
       end
 
       private
+
+      LICENSE_FIELDS = {
+        plan: "Plan", status: "Estado", trial_ends_at: "Fin de la prueba", suspended_at: "Suspendido",
+        locked_price_monthly: "Precio pactado", locked_price_monthly_usd: "Precio pactado USD",
+        max_doctors_override: "Máx. doctores", max_patients_override: "Máx. pacientes",
+        salesperson_id: "Vendedor", billing_starts_on: "Inicio de cobro"
+      }.freeze
+
+      LICENSE_VALUES = {
+        plan:   { "trial" => "Trial", "basic" => "Básico", "professional" => "Profesional", "enterprise" => "Empresarial" },
+        status: { "active" => "activo", "suspended" => "suspendido", "inactive" => "inactivo" }
+      }.freeze
+
+      def license_change_summary(diff, notes)
+        parts = diff.map do |field, change|
+          from, to = [ change[:from], change[:to] ].map { |v| license_value(field, v) }
+          "#{LICENSE_FIELDS.fetch(field, field.to_s)}: #{from} → #{to}"
+        end
+        parts << "nota: #{notes.to_s.truncate(120)}" if notes.present?
+        parts.any? ? parts.join("; ") : "Sin cambios"
+      end
+
+      def license_value(field, value)
+        return "—" if value.blank?
+
+        case field
+        when :plan, :status then LICENSE_VALUES[field].fetch(value, value)
+        when :billing_starts_on then audit_month(value)
+        when :trial_ends_at, :suspended_at then (Time.zone.parse(value)&.strftime("%d/%m/%Y") || value)
+        when :locked_price_monthly then audit_money(value)
+        when :locked_price_monthly_usd then audit_money(value, "USD")
+        when :salesperson_id then Salesperson.find_by(id: value)&.name || "##{value}"
+        else value
+        end
+      end
 
       def patients_csv(tz)
         patients = Patient.includes(:owner).order(:name).all
@@ -274,8 +335,9 @@ module Api
         end
       end
 
-      def jwt_secret
-        Rails.application.config.x.jwt_secret
+      def load_organization
+        @organization = ActsAsTenant.without_tenant { Organization.find_by(id: params[:id]) }
+        render json: { error: "Organización no encontrada" }, status: :not_found unless @organization
       end
 
       def org_create_params

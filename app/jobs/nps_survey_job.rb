@@ -5,6 +5,7 @@ class NpsSurveyJob < ApplicationJob
     appointment = ActsAsTenant.without_tenant { Appointment.find_by(id: appointment_id) }
     return unless appointment
     return unless appointment.completed?
+    return unless appointment.organization&.feature?("nps_surveys")
 
     owner = appointment.owner
     return unless owner&.email.present?

@@ -1,6 +1,9 @@
 module Api
   module V1
     class InventoryController < BaseController
+      include InventoryAccess
+      self.inventory_doctor_actions = %i[search]
+
       # GET /api/v1/inventory
       def index
         products = Product.active.order(:name)

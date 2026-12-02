@@ -1,6 +1,8 @@
 require 'swagger_helper'
 
 RSpec.describe 'Doctors API', type: :request do
+  include_context 'swagger api'
+
   path '/api/v1/doctors' do
     get 'Lista de doctores' do
       tags 'Doctors'
@@ -31,6 +33,8 @@ RSpec.describe 'Doctors API', type: :request do
       parameter name: :date, in: :query, type: :string,  required: true, description: 'Formato YYYY-MM-DD'
 
       response '200', 'Slots disponibles' do
+        let(:id)   { doctor.id }
+        let(:date) { next_monday.to_s }
         schema type: :object,
           properties: {
             doctor:          { type: :object },
@@ -43,6 +47,8 @@ RSpec.describe 'Doctors API', type: :request do
       end
 
       response '400', 'Parámetro date requerido' do
+        let(:id)   { doctor.id }
+        let(:date) { '' }
         schema type: :object, properties: { error: { type: :string } }
         run_test!
       end

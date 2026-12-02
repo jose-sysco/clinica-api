@@ -1,6 +1,8 @@
 require 'swagger_helper'
 
 RSpec.describe 'Users API', type: :request do
+  include_context 'swagger api'
+
   path '/api/v1/me' do
     get 'Perfil del usuario actual' do
       tags 'Users'
@@ -16,7 +18,7 @@ RSpec.describe 'Users API', type: :request do
             first_name:   { type: :string },
             last_name:    { type: :string },
             full_name:    { type: :string },
-            phone:        { type: :string },
+            phone:        { type: :string, nullable: true },
             role:         { type: :string },
             status:       { type: :string },
             avatar:       { type: :string, nullable: true },
@@ -49,6 +51,7 @@ RSpec.describe 'Users API', type: :request do
       }
 
       response '200', 'Perfil actualizado' do
+        let(:body) { { user: { first_name: 'Carla' } } }
         run_test!
       end
     end
@@ -72,11 +75,13 @@ RSpec.describe 'Users API', type: :request do
       }
 
       response '200', 'Contraseña actualizada' do
+        let(:body) { { current_password: 'Password123!', password: 'OtraClave456!', password_confirmation: 'OtraClave456!' } }
         schema type: :object, properties: { message: { type: :string } }
         run_test!
       end
 
       response '422', 'Contraseña incorrecta' do
+        let(:body) { { current_password: 'incorrecta', password: 'OtraClave456!', password_confirmation: 'OtraClave456!' } }
         schema type: :object, properties: { error: { type: :string } }
         run_test!
       end

@@ -1,6 +1,8 @@
 require 'swagger_helper'
 
 RSpec.describe 'Auth API', type: :request do
+  include_context 'swagger api'
+
   path '/api/v1/auth/sign_up' do
     post 'Registro de organización y usuario admin' do
       tags 'Auth'
@@ -41,6 +43,10 @@ RSpec.describe 'Auth API', type: :request do
       }
 
       response '201', 'Registro exitoso' do
+        let(:body) do
+          { organization: { name: "Clínica Doc #{SecureRandom.hex(3)}", email: "doc#{SecureRandom.hex(3)}@example.com", clinic_type: 'veterinary', timezone: 'America/Guatemala' },
+            user: { first_name: 'Carlos', last_name: 'López', email: "carlos#{SecureRandom.hex(3)}@example.com", password: 'Password123!', password_confirmation: 'Password123!' } }
+        end
         schema type: :object,
           properties: {
             message:      { type: :string },
@@ -51,6 +57,7 @@ RSpec.describe 'Auth API', type: :request do
       end
 
       response '422', 'Error de validación' do
+        let(:body) { { organization: { name: '' }, user: { email: 'x' } } }
         schema type: :object,
           properties: {
             errors: { type: :array, items: { type: :string } }
@@ -83,6 +90,7 @@ RSpec.describe 'Auth API', type: :request do
       }
 
       response '200', 'Login exitoso' do
+        let(:body) { { user: { email: admin.email, password: 'Password123!' } } }
         schema type: :object,
           properties: {
             message: { type: :string },
@@ -93,6 +101,7 @@ RSpec.describe 'Auth API', type: :request do
       end
 
       response '401', 'Credenciales incorrectas' do
+        let(:body) { { user: { email: admin.email, password: 'incorrecta' } } }
         schema type: :object,
           properties: {
             error: { type: :string }

@@ -53,6 +53,24 @@ Rack::Attack.throttle("auth/forgot_password/email", limit: 3, period: 1.hour) do
 end
 
 # Registro: 5 cuentas por IP por hora (evita creación masiva de cuentas)
+# Backoffice: login y segundo factor (TOTP tiene 1.000.000 combinaciones:
+# sin límite sería atacable por fuerza bruta).
+Rack::Attack.throttle("backoffice/sign_in/ip", limit: 5, period: 1.minute) do |req|
+  req.ip if req.path == "/api/superadmin/auth/sign_in" && req.post?
+end
+
+Rack::Attack.throttle("backoffice/mfa/ip", limit: 5, period: 5.minutes) do |req|
+  req.ip if %w[/api/superadmin/auth/mfa /api/superadmin/auth/step_up /api/superadmin/mfa/enable].include?(req.path) && req.post?
+end
+
+Rack::Attack.throttle("backoffice/sign_in/email", limit: 10, period: 1.hour) do |req|
+  if req.path == "/api/superadmin/auth/sign_in" && req.post?
+    body = JSON.parse(req.body.read) rescue {}
+    req.body.rewind
+    body["email"].to_s.downcase.strip.presence
+  end
+end
+
 # /lookup es público y revela si un correo tiene cuenta: limitarlo evita
 # enumerar correos de pacientes/usuarios de forma masiva.
 Rack::Attack.throttle("auth/lookup/ip", limit: 20, period: 1.minute) do |req|

@@ -1,6 +1,8 @@
 module Api
   module V1
     class StockMovementsController < BaseController
+      include InventoryAccess
+
       # GET /api/v1/inventory/:inventory_id/movements
       def index
         product   = Product.find(params[:inventory_id])

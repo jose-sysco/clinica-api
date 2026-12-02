@@ -1,6 +1,8 @@
 require 'swagger_helper'
 
 RSpec.describe 'Owners API', type: :request do
+  include_context 'swagger api'
+
   path '/api/v1/owners' do
     get 'Lista de propietarios' do
       tags 'Owners'
@@ -46,10 +48,12 @@ RSpec.describe 'Owners API', type: :request do
       }
 
       response '201', 'Propietario creado' do
+        let(:body) { { owner: { first_name: 'Juan', last_name: 'Pérez', phone: '55551111', email: "juan#{SecureRandom.hex(3)}@example.com" } } }
         run_test!
       end
 
       response '422', 'Error de validación' do
+        let(:body) { { owner: { first_name: '' } } }
         schema type: :object, properties: { errors: { type: :array, items: { type: :string } } }
         run_test!
       end
@@ -67,6 +71,7 @@ RSpec.describe 'Owners API', type: :request do
       parameter name: :per_page, in: :query, type: :integer, required: false
 
       response '200', 'Lista de pacientes' do
+        let(:id) { owner.id }
         schema type: :object,
           properties: {
             data:       { type: :array, items: { type: :object } },
@@ -104,10 +109,14 @@ RSpec.describe 'Owners API', type: :request do
       }
 
       response '201', 'Paciente creado' do
+        let(:id)   { owner.id }
+        let(:body) { { patient: { name: 'Firulais', patient_type: 'animal', species: 'Perro', gender: 'male' } } }
         run_test!
       end
 
       response '422', 'Error de validación' do
+        let(:id)   { owner.id }
+        let(:body) { { patient: { name: '' } } }
         schema type: :object, properties: { errors: { type: :array, items: { type: :string } } }
         run_test!
       end

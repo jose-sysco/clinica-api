@@ -15,8 +15,12 @@ module TwoFactorAuthenticatable
     otp_enabled_at.present? && otp_secret.present?
   end
 
-  # Genera (sin activar) un secreto nuevo y devuelve la URI otpauth:// para el QR.
+  # Prepara (sin activar) el secreto y devuelve la URI otpauth:// para el QR.
+  # Si ya hay uno pendiente de activar se reutiliza (recargar la página o una
+  # petición duplicada no invalida el QR que el usuario ya escaneó).
   def prepare_otp!
+    return otp_provisioning_uri if otp_secret.present? && !otp_enabled?
+
     update!(otp_secret: ROTP::Base32.random, otp_enabled_at: nil, otp_last_used_step: nil)
     otp_provisioning_uri
   end
@@ -31,8 +35,15 @@ module TwoFactorAuthenticatable
     return nil if otp_secret.blank? || otp_enabled?
     return nil unless consume_totp(code)
 
+    update!(otp_enabled_at: Time.current)
+    regenerate_backup_codes!
+  end
+
+  # Reemplaza los códigos de respaldo y devuelve los nuevos en claro (se
+  # muestran una sola vez; sólo se guarda su HMAC).
+  def regenerate_backup_codes!
     codes = Array.new(BACKUP_CODE_COUNT) { SecureRandom.alphanumeric(10).downcase.scan(/.{5}/).join("-") }
-    update!(otp_enabled_at: Time.current, otp_backup_code_digests: codes.map { |c| digest_backup(c) })
+    update!(otp_backup_code_digests: codes.map { |c| digest_backup(c) })
     codes
   end
 

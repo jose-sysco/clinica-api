@@ -1,17 +1,19 @@
 module Api
   module Superadmin
     class BillingController < BaseController
+      before_action -> { require_backoffice_role!(:owner, :finance) }
+
       # GET /api/superadmin/billing?period=2026-03&page=1
       def index
         period_str  = params[:period].presence || Date.current.strftime("%Y-%m")
         period_date = parse_period(period_str)
 
         ActsAsTenant.without_tenant do
-          all_orgs = Organization
-                       .where.not(slug: "sistema-superadmin")
-                       .where.not(plan: :trial)
-                       .where("created_at < ?", period_date.next_month)
-                       .order(:name)
+          # Sólo clientes a los que se les cobra ese mes (desde su inicio de
+          # cobro, sin meses de prueba ni posteriores a una suspensión).
+          billable_ids = Organization.customers.where.not(plan: :trial)
+                                     .select { |o| o.billable_period?(period_date) }.map(&:id)
+          all_orgs = Organization.where(id: billable_ids).order(:name)
 
           all_records  = BillingRecord.where(period: period_date).index_by(&:organization_id)
           plan_configs = PlanConfiguration.all.index_by(&:plan)
@@ -43,10 +45,10 @@ module Api
 
           # Filter by payment status
           filtered_orgs = case params[:payment_status]
-                          when "paid"   then all_orgs.where(id: all_records.keys)
-                          when "unpaid" then all_orgs.where.not(id: all_records.keys)
-                          else all_orgs
-                          end
+          when "paid"   then all_orgs.where(id: all_records.keys)
+          when "unpaid" then all_orgs.where.not(id: all_records.keys)
+          else all_orgs
+          end
 
           pagy, paged_orgs = pagy(filtered_orgs, limit: 20)
 
@@ -99,6 +101,7 @@ module Api
           )
 
           if record.save
+            audit_summary!("Pago de #{audit_money(record.amount_paid, record.currency)} · periodo #{audit_month(record.period)}")
             render json: billing_json(record), status: :created
           else
             render json: { errors: record.errors.full_messages }, status: :unprocessable_entity
@@ -110,6 +113,8 @@ module Api
       def destroy
         ActsAsTenant.without_tenant do
           record = BillingRecord.find(params[:id])
+          @audit_organization_id = record.organization_id
+          audit_summary!("Pago de #{audit_money(record.amount_paid, record.currency)} · periodo #{audit_month(record.period)}")
           record.destroy!
           render json: { message: "Pago eliminado correctamente" }
         end

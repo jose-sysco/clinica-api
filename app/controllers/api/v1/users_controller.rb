@@ -2,7 +2,7 @@ module Api
   module V1
     class UsersController < BaseController
       def me
-        render json: user_json(current_user)
+        render json: user_json(current_user).merge(impersonation: impersonation_json)
       end
 
       def update_me
@@ -13,6 +13,11 @@ module Api
       end
 
       def change_password
+        if impersonator
+          render json: { error: "No se puede cambiar la contraseña durante una sesión de soporte." }, status: :forbidden
+          return
+        end
+
         unless current_user.valid_password?(params[:current_password])
           render json: { error: "Contraseña actual incorrecta" }, status: :unprocessable_entity
           return
@@ -27,6 +32,9 @@ module Api
           password:              params[:password],
           password_confirmation: params[:password_confirmation]
         )
+        # Cierra las demás sesiones abiertas (conserva la actual)
+        current_raw, = refresh_token_from_request(:tenant)
+        RefreshToken.revoke_all_for(current_user, except: RefreshToken.find_valid(current_raw))
         render json: { message: "Contraseña actualizada correctamente" }, status: :ok
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
@@ -62,6 +70,7 @@ module Api
         end
 
         user.update!(admin_user_params)
+        RefreshToken.revoke_all_for(user) unless user.active?
         render json: user_json(user)
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
@@ -81,12 +90,19 @@ module Api
           password:              params[:password],
           password_confirmation: params[:password_confirmation]
         )
+        RefreshToken.revoke_all_for(user)
         render json: { message: "Contraseña actualizada correctamente" }, status: :ok
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
       end
 
       private
+
+      def impersonation_json
+        return nil unless impersonator
+        { by: impersonator.full_name, email: impersonator.email,
+          expires_at: Time.at(@access_payload["exp"].to_i) }
+      end
 
       def me_params
         params.require(:user).permit(:first_name, :last_name, :phone, :avatar)
