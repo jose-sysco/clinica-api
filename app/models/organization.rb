@@ -126,8 +126,44 @@ class Organization < ApplicationRecord
     [ days, 0 ].max
   end
 
+  # Funciones del plan, más/menos las excepciones de este cliente
+  # (feature_overrides, configurables en la ficha del backoffice). Las funciones
+  # base nunca se quitan y una excepción con fecha "until" vencida se ignora.
   def enabled_features
-    PlanConfiguration.features_for(plan)
+    features = PlanConfiguration.features_for(plan).dup
+    active_feature_overrides.each do |key, override|
+      if override["enabled"]
+        features |= [ key ]
+      elsif !PlanConfiguration::ALWAYS_ON.include?(key)
+        features -= [ key ]
+      end
+    end
+    features
+  end
+
+  # Estado de cada función para este cliente: lo que da el plan, la excepción
+  # (si existe) y el resultado final. Lo usa la ficha del backoffice.
+  def feature_matrix
+    plan_features = PlanConfiguration.features_for(plan)
+    active        = active_feature_overrides
+    enabled       = enabled_features
+    PlanConfiguration::FEATURES.map do |key, meta|
+      override = (feature_overrides || {})[key]
+      { key: key, label: meta[:label], category: meta[:category],
+        always_on: PlanConfiguration::ALWAYS_ON.include?(key),
+        in_plan: plan_features.include?(key), enabled: enabled.include?(key),
+        override: override.is_a?(Hash) ? override.merge("active" => active.key?(key)) : nil }
+    end
+  end
+
+  def active_feature_overrides
+    (feature_overrides || {}).select do |key, override|
+      next false unless PlanConfiguration::FEATURES.key?(key) && override.is_a?(Hash)
+
+      override["until"].blank? || Date.parse(override["until"].to_s) >= Date.current
+    rescue Date::Error
+      false
+    end
   end
 
   # ¿La licencia actual incluye esta función? (lo que se configura en /planes)

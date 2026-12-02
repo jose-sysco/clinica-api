@@ -16,6 +16,7 @@ module AccessToken
       sub: user.id.to_s,
       org: user.organization_id,
       jti: SecureRandom.uuid,
+      iat: Time.now.to_i,
       exp: ttl.from_now.to_i
     }.merge(claims.compact)
     JWT.encode(payload, secret, ALGORITHM)
@@ -30,6 +31,15 @@ module AccessToken
     payload
   rescue JWT::DecodeError
     nil
+  end
+
+  # ¿El token se emitió antes de que se cerraran todas las sesiones del
+  # usuario (User#revoke_all_sessions!)? Tokens sin iat (anteriores a este
+  # cambio) se consideran viejos.
+  def revoked_for?(payload, user)
+    return false if user.sessions_revoked_at.nil?
+
+    payload["iat"].to_i < user.sessions_revoked_at.to_i
   end
 
   def revoke(payload)

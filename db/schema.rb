@@ -60,6 +60,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_100001) do
     t.index ["token"], name: "index_admission_forms_on_token", unique: true
   end
 
+  create_table "announcements", force: :cascade do |t|
+    t.string "title", null: false
+    t.text "body"
+    t.integer "level", default: 0, null: false
+    t.datetime "starts_at", null: false
+    t.datetime "ends_at"
+    t.string "target_plans", default: [], null: false, array: true
+    t.bigint "organization_ids", default: [], null: false, array: true
+    t.boolean "dismissible", default: true, null: false
+    t.bigint "created_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_by_id"], name: "index_announcements_on_created_by_id"
+    t.index ["starts_at", "ends_at"], name: "index_announcements_on_starts_at_and_ends_at"
+  end
+
   create_table "appointments", force: :cascade do |t|
     t.integer "organization_id", null: false
     t.integer "doctor_id", null: false
@@ -163,6 +179,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_100001) do
     t.index ["license_number"], name: "index_doctors_on_license_number", unique: true
     t.index ["organization_id"], name: "index_doctors_on_organization_id"
     t.index ["user_id"], name: "index_doctors_on_user_id"
+  end
+
+  create_table "email_logs", force: :cascade do |t|
+    t.bigint "organization_id"
+    t.bigint "user_id"
+    t.string "to", null: false
+    t.string "subject"
+    t.string "mailer", null: false
+    t.string "action"
+    t.integer "status", default: 0, null: false
+    t.string "error"
+    t.string "provider_message_id"
+    t.datetime "created_at", null: false
+    t.index ["created_at"], name: "index_email_logs_on_created_at"
+    t.index ["organization_id", "created_at"], name: "index_email_logs_on_organization_id_and_created_at"
+    t.index ["organization_id"], name: "index_email_logs_on_organization_id"
+    t.index ["to"], name: "index_email_logs_on_to"
+    t.index ["user_id"], name: "index_email_logs_on_user_id"
   end
 
   create_table "jwt_denylist", force: :cascade do |t|
@@ -322,6 +356,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_100001) do
     t.integer "max_patients_override"
     t.bigint "salesperson_id"
     t.boolean "listed", default: true, null: false
+    t.jsonb "feature_overrides", default: {}, null: false
     t.date "billing_starts_on"
     t.index ["email"], name: "index_organizations_on_email", unique: true
     t.index ["salesperson_id"], name: "index_organizations_on_salesperson_id"
@@ -690,6 +725,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_100001) do
     t.datetime "last_seen_at"
     t.datetime "last_login_at"
     t.integer "backoffice_role"
+    t.datetime "sessions_revoked_at"
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["email_verification_token"], name: "index_users_on_email_verification_token", unique: true
     t.index ["organization_id"], name: "index_users_on_organization_id"
@@ -727,11 +763,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_100001) do
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "admission_forms", "appointments"
+  add_foreign_key "announcements", "users", column: "created_by_id", on_delete: :nullify
   add_foreign_key "appointments", "locations"
   add_foreign_key "billing_records", "organizations"
   add_foreign_key "billing_records", "users", column: "recorded_by_id"
   add_foreign_key "doctor_locations", "doctors"
   add_foreign_key "doctor_locations", "locations"
+  add_foreign_key "email_logs", "organizations", on_delete: :nullify
+  add_foreign_key "email_logs", "users", on_delete: :nullify
   add_foreign_key "license_change_logs", "organizations"
   add_foreign_key "license_change_logs", "users", column: "changed_by_id"
   add_foreign_key "locations", "organizations"

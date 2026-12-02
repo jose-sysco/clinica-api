@@ -6,6 +6,9 @@ module Api
       skip_before_action :authenticate_user!, only: [ :create ]
       skip_before_action :set_tenant,         only: [ :create ]
 
+      include PersistentStorage
+      before_action :require_persistent_storage!, only: :upload_logo
+
       def show
         authorize ActsAsTenant.current_tenant, policy_class: OrganizationPolicy
         render json: organization_json(ActsAsTenant.current_tenant)

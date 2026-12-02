@@ -31,7 +31,14 @@ Rails.application.configure do
 
   # Store uploaded files on the local file system (see config/storage.yml for options).
   # Usar S3 en producción si las credenciales AWS están configuradas; sino disco local.
-  config.active_storage.service = ENV["AWS_ACCESS_KEY_ID"].present? ? :amazon : :local
+  # Archivos (adjuntos de expedientes, logos): el disco de Render se borra en
+  # cada deploy, así que en producción deben ir a un almacenamiento externo.
+  # Sin él, las subidas se rechazan (ver PersistentStorage).
+  config.active_storage.service =
+    if ENV["STORAGE_ENDPOINT"].present? then :supabase
+    elsif ENV["AWS_ACCESS_KEY_ID"].present? then :amazon
+    else :local
+    end
 
   # Mount Action Cable outside main process or domain.
   # config.action_cable.mount_path = nil
