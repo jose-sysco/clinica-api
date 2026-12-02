@@ -71,6 +71,15 @@ class User < ApplicationRecord
     email_verified_at.present?
   end
 
+  # Cierra todas las sesiones: revoca los refresh tokens y deja sin efecto los
+  # access tokens ya emitidos (ver AccessToken.revoked_for?). Devuelve cuántas
+  # sesiones (refresh tokens) estaban abiertas.
+  def revoke_all_sessions!
+    count = RefreshToken.revoke_all_for(self)
+    update_column(:sessions_revoked_at, Time.current)
+    count
+  end
+
   def full_name
     "#{first_name} #{last_name}"
   end

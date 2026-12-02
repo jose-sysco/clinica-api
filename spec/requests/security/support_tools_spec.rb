@@ -72,6 +72,28 @@ RSpec.describe "Backoffice: herramientas de soporte", type: :request do
       expect(LoginThrottle.locked?("ana@clinicasol.test")).to be(false)
     end
 
+    it "cerrar sesiones invalida al instante el token de acceso que ya tenía abierto" do
+      token = sign_in_as(admin, clinic)
+      get "/api/v1/me", headers: auth_headers(token, clinic)
+      expect(response).to have_http_status(:ok)
+
+      travel 1.second do
+        post "/api/superadmin/support_users/#{admin.id}/sign_out_all",
+             params: { reason: "Perdió su laptop, cerrar todo" }.to_json, headers: cookie_headers
+        expect(response).to have_http_status(:ok)
+
+        get "/api/v1/me", headers: auth_headers(token, clinic)
+        expect(response).to have_http_status(:unauthorized)
+        expect(json["code"]).to eq("session_revoked")
+      end
+
+      travel 2.seconds do
+        new_token = sign_in_as(admin, clinic)
+        get "/api/v1/me", headers: auth_headers(new_token, clinic)
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
     it "cambia rol y estado, pero no deja a la clínica sin administrador" do
       patch "/api/superadmin/support_users/#{doctor.id}", params: { role: "receptionist" }.to_json, headers: cookie_headers
       expect(response).to have_http_status(:ok)

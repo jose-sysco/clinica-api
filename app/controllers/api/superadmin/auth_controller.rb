@@ -78,7 +78,7 @@ module Api
         record = RefreshToken.lookup(raw)
 
         if record&.revoked?
-          RefreshToken.revoke_all_for(record.user)
+          record.user.revoke_all_sessions!
           AuditLog.record!(action: "backoffice.refresh_reuse_detected", actor: record.user, request: request)
           clear_auth_cookies(scope: :superadmin)
           render json: { error: "Sesión inválida", code: "unauthenticated" }, status: :unauthorized

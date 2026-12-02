@@ -48,7 +48,7 @@ module Api
                    "full_name" => @member.full_name, "phone" => @member.phone }
         ActsAsTenant.without_tenant { @member.update!(update_params) }
         audit_summary!(member_change_summary(before))
-        RefreshToken.revoke_all_for(@member) unless @member.active?
+        @member.revoke_all_sessions! unless @member.active?
         render json: user_json(@member)
       rescue ActiveRecord::RecordInvalid, ArgumentError => e
         message = e.respond_to?(:record) ? e.record.errors.full_messages : [ e.message ]
@@ -62,7 +62,7 @@ module Api
         ActsAsTenant.without_tenant do
           @member.update!(password: password, password_confirmation: password)
         end
-        RefreshToken.revoke_all_for(@member)
+        @member.revoke_all_sessions!
         audit_summary!("Contraseña de #{@member.email}; se cerraron sus sesiones")
         render json: { message: "Contraseña actualizada. Se cerraron sus sesiones abiertas." }
       rescue ActiveRecord::RecordInvalid => e
@@ -77,7 +77,7 @@ module Api
         end
 
         @member.disable_otp!
-        RefreshToken.revoke_all_for(@member)
+        @member.revoke_all_sessions!
         audit_summary!("Verificación en dos pasos de #{@member.email}")
         render json: user_json(@member)
       end

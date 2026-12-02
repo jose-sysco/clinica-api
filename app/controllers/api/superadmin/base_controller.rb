@@ -57,6 +57,11 @@ module Api
           return
         end
 
+        if AccessToken.revoked_for?(payload, @current_user)
+          render json: { error: "Tu sesión fue cerrada. Inicia sesión de nuevo.", code: "unauthenticated" }, status: :unauthorized
+          return
+        end
+
         @session_payload = payload
 
         if !payload["mfa"] && !allow_without_mfa

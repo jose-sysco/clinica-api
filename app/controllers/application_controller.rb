@@ -53,6 +53,11 @@ class ApplicationController < ActionController::API
       return
     end
 
+    if AccessToken.revoked_for?(payload, @current_user)
+      render json: { error: "Tu sesión fue cerrada. Inicia sesión de nuevo.", code: "session_revoked" }, status: :unauthorized
+      return
+    end
+
     @access_payload = payload
     @impersonator   = ActsAsTenant.without_tenant { User.find_by(id: payload["imp"]) } if payload["imp"].present?
     touch_last_seen unless @impersonator

@@ -144,7 +144,7 @@ module Api
           # Reutilización de un token ya rotado => probable robo: se cierran
           # todas las sesiones del usuario.
           if record&.revoked?
-            RefreshToken.revoke_all_for(record.user)
+            record.user.revoke_all_sessions!
             Rails.logger.warn("[Auth] Reuso de refresh token detectado user_id=#{record.user_id}")
             clear_auth_cookies(scope: :tenant)
             render json: { error: "Sesión inválida, inicia sesión de nuevo", code: "refresh_expired" },

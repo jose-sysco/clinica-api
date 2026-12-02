@@ -70,7 +70,7 @@ module Api
         end
 
         user.update!(admin_user_params)
-        RefreshToken.revoke_all_for(user) unless user.active?
+        user.revoke_all_sessions! unless user.active?
         render json: user_json(user)
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
@@ -90,7 +90,7 @@ module Api
           password:              params[:password],
           password_confirmation: params[:password_confirmation]
         )
-        RefreshToken.revoke_all_for(user)
+        user.revoke_all_sessions!
         render json: { message: "Contraseña actualizada correctamente" }, status: :ok
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity

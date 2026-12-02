@@ -82,7 +82,7 @@ module Api
 
         before = @user.slice(:first_name, :last_name, :phone, :role, :status)
         ActsAsTenant.without_tenant { @user.update!(attrs) }
-        RefreshToken.revoke_all_for(@user) unless @user.active?
+        @user.revoke_all_sessions! unless @user.active?
         audit_summary!(change_summary(before))
         show
       rescue ActiveRecord::RecordInvalid => e
@@ -139,7 +139,7 @@ module Api
 
       # POST /api/superadmin/support_users/:id/sign_out_all  { reason }
       def sign_out_all
-        count = RefreshToken.revoke_all_for(@user)
+        count = @user.revoke_all_sessions!
         audit_summary!("Cierre de #{count} sesión(es) de #{@user.email}")
         render json: { message: "Se cerraron #{count} sesión(es) abiertas" }
       end

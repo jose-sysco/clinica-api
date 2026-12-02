@@ -725,6 +725,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_100001) do
     t.datetime "last_seen_at"
     t.datetime "last_login_at"
     t.integer "backoffice_role"
+    t.datetime "sessions_revoked_at"
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["email_verification_token"], name: "index_users_on_email_verification_token", unique: true
     t.index ["organization_id"], name: "index_users_on_organization_id"
