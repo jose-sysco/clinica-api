@@ -21,14 +21,15 @@ module Api
         end
 
         users = ActsAsTenant.without_tenant do
-          scope = clinic_users.includes(:organization)
+          scope = clinic_users.includes(:organization).references(:organization)
           scope = scope.where(organization_id: params[:organization_id]) if params[:organization_id].present?
           if q.present?
             like = "%#{User.sanitize_sql_like(q)}%"
             scope = scope.where("users.email ILIKE :q OR users.first_name ILIKE :q OR users.last_name ILIKE :q OR " \
-                                "CONCAT(users.first_name, ' ', users.last_name) ILIKE :q OR users.phone ILIKE :q", q: like)
+                                "CONCAT(users.first_name, ' ', users.last_name) ILIKE :q OR users.phone ILIKE :q OR " \
+                                "organizations.name ILIKE :q", q: like)
           end
-          scope.order(:email).limit(50).to_a
+          scope.order("users.email").limit(50).to_a
         end
 
         render json: { data: users.map { |u| user_json(u) } }
@@ -57,7 +58,7 @@ module Api
 
       # PATCH /api/superadmin/support_users/:id  { first_name, last_name, phone, role, status, reason }
       def update
-        attrs = params.permit(:first_name, :last_name, :phone, :role, :status).to_h
+        attrs = params.permit(:first_name, :last_name, :phone, :role, :status).to_h.transform_values { |v| v.to_s.strip.presence }
         if attrs.key?("role") && !User::CLINIC_ASSIGNABLE_ROLES.include?(attrs["role"])
           return render json: { error: "Rol no permitido" }, status: :unprocessable_entity
         end

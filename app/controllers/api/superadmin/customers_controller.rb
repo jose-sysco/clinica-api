@@ -175,7 +175,15 @@ module Api
         "backoffice.organizations.update_license" => "Actualizó la licencia",
         "backoffice.billing.create"   => "Registró un pago",
         "backoffice.billing.destroy"  => "Eliminó un pago",
-        "backoffice.organizations.create" => "Creó el cliente"
+        "backoffice.organizations.create" => "Creó el cliente",
+        "backoffice.organizations.update" => "Editó datos de la clínica",
+        "backoffice.organizations.update_features" => "Cambió funciones del cliente",
+        "backoffice.support_users.update" => "Editó un usuario",
+        "backoffice.support_users.resend_verification" => "Reenvió verificación de correo",
+        "backoffice.support_users.verify_email" => "Marcó un correo como verificado",
+        "backoffice.support_users.send_password_reset" => "Envió enlace de contraseña",
+        "backoffice.support_users.unlock" => "Desbloqueó el login de un usuario",
+        "backoffice.support_users.sign_out_all" => "Cerró las sesiones de un usuario"
       }.freeze
     end
   end

@@ -19,6 +19,9 @@ RSpec.describe "Backoffice: herramientas de soporte", type: :request do
       expect(json["data"].map { |u| u["email"] }).to contain_exactly("ana@clinicasol.test", "doc@clinicasol.test")
       expect(json["data"].first.dig("organization", "name")).to eq("Clínica Sol")
 
+      get "/api/superadmin/support_users", params: { q: "clínica sol" }, headers: cookie_headers(origin: nil)
+      expect(json["data"].size).to eq(2)
+
       get "/api/superadmin/support_users", params: { q: owner.email }, headers: cookie_headers(origin: nil)
       expect(json["data"]).to be_empty
     end

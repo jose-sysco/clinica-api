@@ -141,7 +141,7 @@ module Api
       # El correo de la organización es inmutable (identidad de la cuenta).
       def update
         org   = @organization
-        attrs = params.permit(*EDITABLE_FIELDS.keys).to_h
+        attrs = params.permit(*EDITABLE_FIELDS.keys).to_h.transform_values { |v| v.is_a?(String) ? v.strip.presence : v }
         if attrs.key?("timezone") && ActiveSupport::TimeZone[attrs["timezone"].to_s].nil?
           return render json: { errors: [ "Zona horaria no válida" ] }, status: :unprocessable_entity
         end
