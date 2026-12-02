@@ -7,9 +7,11 @@ module Api
       before_action -> { require_backoffice_role!(:owner, :finance, :sales) }, only: :update_license
       before_action -> { require_backoffice_role!(:owner, :support) },         only: :impersonate
       before_action -> { require_backoffice_role!(:owner) },                   only: :export_backup
+      before_action -> { require_backoffice_role!(:owner, :support) },         only: :update
+      before_action -> { require_backoffice_role!(:owner, :sales) },           only: :update_features
       before_action :require_recent_mfa!, only: %i[impersonate export_backup]
       before_action :require_reason!,     only: %i[impersonate export_backup]
-      before_action :load_organization,   only: %i[update_license impersonate export_backup]
+      before_action :load_organization,   only: %i[update update_features update_license impersonate export_backup]
 
       def index
         ActsAsTenant.without_tenant do
@@ -127,6 +129,72 @@ module Api
           expires_at:        IMPERSONATION_TTL.from_now,
           user: { id: admin.id, full_name: admin.full_name, email: admin.email, role: admin.role }
         }
+      end
+
+      EDITABLE_FIELDS = {
+        "name" => "Nombre", "phone" => "Teléfono", "address" => "Dirección", "city" => "Ciudad",
+        "country" => "País", "timezone" => "Zona horaria", "clinic_type" => "Tipo de clínica",
+        "listed" => "Aparece en el directorio público"
+      }.freeze
+
+      # PATCH /api/superadmin/organizations/:id — datos de la clínica.
+      # El correo de la organización es inmutable (identidad de la cuenta).
+      def update
+        org   = @organization
+        attrs = params.permit(*EDITABLE_FIELDS.keys).to_h
+        if attrs.key?("timezone") && ActiveSupport::TimeZone[attrs["timezone"].to_s].nil?
+          return render json: { errors: [ "Zona horaria no válida" ] }, status: :unprocessable_entity
+        end
+        if attrs.key?("clinic_type") && !Organization.clinic_types.key?(attrs["clinic_type"])
+          return render json: { errors: [ "Tipo de clínica no válido" ] }, status: :unprocessable_entity
+        end
+
+        ActsAsTenant.without_tenant { org.update!(attrs) }
+        changed = org.saved_changes.keys & EDITABLE_FIELDS.keys
+        audit_summary!(changed.any? ? changed.map { |f| org_field_change(f, org.saved_changes[f]) }.join("; ") : "Sin cambios")
+        render json: org_detail_json(org)
+      rescue ActiveRecord::RecordInvalid => e
+        render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
+      end
+
+      # PATCH /api/superadmin/organizations/:id/update_features
+      #   { feature: "inventory", enabled: true|false|null, until: "2027-01-31", note: "..." }
+      # enabled null = quitar la excepción y volver a lo que dice el plan.
+      def update_features
+        org = @organization
+        key = params[:feature].to_s
+        unless PlanConfiguration::FEATURES.key?(key)
+          return render json: { errors: [ "Función desconocida" ] }, status: :unprocessable_entity
+        end
+        if PlanConfiguration::ALWAYS_ON.include?(key)
+          return render json: { errors: [ "Las funciones base siempre están incluidas" ] }, status: :unprocessable_entity
+        end
+
+        overrides = (org.feature_overrides || {}).deep_dup
+        label     = PlanConfiguration::FEATURES[key][:label]
+
+        if params[:enabled].nil? || params[:enabled].to_s == ""
+          overrides.delete(key)
+          summary = "#{label}: vuelve a lo que incluye el plan"
+        else
+          enabled = ActiveModel::Type::Boolean.new.cast(params[:enabled])
+          until_date = params[:until].presence && Date.parse(params[:until].to_s)
+          if until_date && until_date < Date.current
+            return render json: { errors: [ "La fecha de vencimiento ya pasó" ] }, status: :unprocessable_entity
+          end
+
+          overrides[key] = { "enabled" => enabled, "until" => until_date&.iso8601, "note" => params[:note].to_s.strip.first(200).presence,
+                             "by" => current_user.email, "at" => Time.current.iso8601 }.compact
+          summary = "#{label}: #{enabled ? 'activada' : 'quitada'} para este cliente" \
+                    "#{until_date ? " hasta #{until_date.strftime('%d/%m/%Y')}" : ''}" \
+                    "#{overrides[key]['note'] ? " (#{overrides[key]['note']})" : ''}"
+        end
+
+        ActsAsTenant.without_tenant { org.update!(feature_overrides: overrides) }
+        audit_summary!(summary)
+        render json: { features: org.feature_matrix }
+      rescue Date::Error
+        render json: { errors: [ "Fecha no válida" ] }, status: :unprocessable_entity
       end
 
       def update_license
@@ -333,6 +401,11 @@ module Api
             ]
           end
         end
+      end
+
+      def org_field_change(field, (from, to))
+        fmt = ->(v) { v.nil? || v == "" ? "—" : (v == true ? "sí" : v == false ? "no" : v.to_s) }
+        "#{EDITABLE_FIELDS[field]}: #{fmt.(from)} → #{fmt.(to)}"
       end
 
       def load_organization

@@ -37,6 +37,8 @@ module Api
             address:   org.address,
             timezone:  org.timezone,
             features:  org.enabled_features,
+            feature_matrix: org.feature_matrix,
+            listed:    org.listed,
             health:    health,
             usage:     usage_series(org),
             totals:    totals(org),

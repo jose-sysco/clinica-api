@@ -127,6 +127,7 @@ Rails.application.routes.draw do
 
       # Estado de pago del mes actual
       get "billing/status", to: "billing_status#show"
+      get "announcements",  to: "announcements#index"
 
       # Lookup (público — para resolución de org por email en login)
       get "lookup", to: "lookup#organization"
@@ -180,9 +181,10 @@ Rails.application.routes.draw do
       end
 
       get "dashboard/stats", to: "dashboard#stats"
-      resources :organizations, only: [ :index, :show, :create ] do
+      resources :organizations, only: [ :index, :show, :create, :update ] do
         member do
           patch :update_license
+          patch :update_features
           get   :license_logs
           get   :billing_history
           post  :impersonate
@@ -197,6 +199,20 @@ Rails.application.routes.draw do
           end
         end
       resources :plan_configurations, only: [ :index, :update ]
+
+      # Herramientas de soporte (sin entrar a la base de datos)
+      resources :support_users, only: [ :index, :show, :update ] do
+        member do
+          post :resend_verification
+          post :verify_email
+          post :send_password_reset
+          post :unlock
+          post :sign_out_all
+        end
+      end
+      resources :announcements, only: [ :index, :create, :update, :destroy ]
+      resources :email_logs,    only: [ :index ]
+      get "exports/:kind", to: "exports#show", as: :export
       resources :billing, only: [ :index, :create, :destroy ]
       resources :salespersons, only: [ :index, :create, :update, :destroy ] do
         resources :payments, only: [ :index, :create, :update, :destroy ],
