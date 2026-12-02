@@ -59,6 +59,8 @@ module Api
             )
             admin.save!
           end
+          @audit_organization_id = org.id
+          audit_summary!("Cliente nuevo: #{org.name} · plan #{LICENSE_VALUES.dig(:plan, org.plan) || org.plan}")
           render json: org_detail_json(org), status: :created
         end
       rescue ActiveRecord::RecordInvalid => e
@@ -196,6 +198,8 @@ module Api
             h[field] = { from: before_snapshot[field], to: after_snapshot[field] }
           end
 
+          audit_summary!(license_change_summary(diff, params[:notes]))
+
           if diff.any? || params[:notes].present?
             LicenseChangeLog.create!(
               organization: org,
@@ -236,6 +240,41 @@ module Api
       end
 
       private
+
+      LICENSE_FIELDS = {
+        plan: "Plan", status: "Estado", trial_ends_at: "Fin de la prueba", suspended_at: "Suspendido",
+        locked_price_monthly: "Precio pactado", locked_price_monthly_usd: "Precio pactado USD",
+        max_doctors_override: "Máx. doctores", max_patients_override: "Máx. pacientes",
+        salesperson_id: "Vendedor", billing_starts_on: "Inicio de cobro"
+      }.freeze
+
+      LICENSE_VALUES = {
+        plan:   { "trial" => "Trial", "basic" => "Básico", "professional" => "Profesional", "enterprise" => "Empresarial" },
+        status: { "active" => "activo", "suspended" => "suspendido", "inactive" => "inactivo" }
+      }.freeze
+
+      def license_change_summary(diff, notes)
+        parts = diff.map do |field, change|
+          from, to = [ change[:from], change[:to] ].map { |v| license_value(field, v) }
+          "#{LICENSE_FIELDS.fetch(field, field.to_s)}: #{from} → #{to}"
+        end
+        parts << "nota: #{notes.to_s.truncate(120)}" if notes.present?
+        parts.any? ? parts.join("; ") : "Sin cambios"
+      end
+
+      def license_value(field, value)
+        return "—" if value.blank?
+
+        case field
+        when :plan, :status then LICENSE_VALUES[field].fetch(value, value)
+        when :billing_starts_on then audit_month(value)
+        when :trial_ends_at, :suspended_at then (Time.zone.parse(value)&.strftime("%d/%m/%Y") || value)
+        when :locked_price_monthly then audit_money(value)
+        when :locked_price_monthly_usd then audit_money(value, "USD")
+        when :salesperson_id then Salesperson.find_by(id: value)&.name || "##{value}"
+        else value
+        end
+      end
 
       def patients_csv(tz)
         patients = Patient.includes(:owner).order(:name).all

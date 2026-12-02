@@ -37,17 +37,18 @@ module Api
         period = parse_period(params[:period])
         amount = if params[:amount].present?
                    params[:amount].to_f
-                 else
+        else
                    active_orgs_for(@salesperson, period)
                      .sum { |org| @salesperson.commission_for_plan(org.plan) }
                      .round(2)
-                 end
+        end
 
         payment = @salesperson.salesperson_payments.create!(
           period: period,
           amount: amount,
           notes:  params[:notes].presence
         )
+        audit_summary!("Comisión de #{@salesperson.name}: #{audit_money(payment.amount)} · #{audit_month(payment.period)}")
         render json: payment_json(payment), status: :created
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
@@ -67,6 +68,11 @@ module Api
           payment.update!(notes: params[:notes])   if params.key?(:notes)
         end
 
+        what = if params[:paid].to_s == "true" then "marcada como pagada"
+        elsif params[:paid].to_s == "false" then "marcada como pendiente"
+        else "editada"
+        end
+        audit_summary!("Comisión de #{@salesperson.name} #{what}: #{audit_money(payment.amount)} · #{audit_month(payment.period)}")
         render json: payment_json(payment)
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
@@ -74,7 +80,9 @@ module Api
 
       # DELETE /api/superadmin/salespersons/:salesperson_id/payments/:id
       def destroy
-        @salesperson.salesperson_payments.find(params[:id]).destroy!
+        payment = @salesperson.salesperson_payments.find(params[:id])
+        audit_summary!("Comisión de #{@salesperson.name} eliminada: #{audit_money(payment.amount)} · #{audit_month(payment.period)}")
+        payment.destroy!
         head :no_content
       end
 

@@ -18,6 +18,7 @@ module Api
           org = Organization.customers.find(params[:customer_id])
           org.customer_notes.create!(note_params.merge(author: current_user))
         end
+        audit_summary!("#{note_kind(note)}: #{note.body.to_s.truncate(120)}")
         render json: note_json(note), status: :created
       rescue ActiveRecord::RecordNotFound
         render json: { error: "Cliente no encontrado" }, status: :not_found
@@ -29,18 +30,32 @@ module Api
       def update
         attrs = note_params.to_h
         attrs[:completed_at] = ActiveModel::Type::Boolean.new.cast(params[:completed]) ? Time.current : nil if params.key?(:completed)
+        was_done = @note.completed_at.present?
         ActsAsTenant.without_tenant { @note.update!(attrs) }
+        verb = if params.key?(:completed) && was_done != @note.completed_at.present?
+                 @note.completed_at ? "completada" : "reabierta"
+        elsif params.key?(:pinned) && attrs.keys == [ "pinned" ]
+                 @note.pinned ? "fijada" : "desfijada"
+        else
+                 "editada"
+        end
+        audit_summary!("#{note_kind(@note)} #{verb}: #{@note.body.to_s.truncate(120)}")
         render json: note_json(@note)
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
       end
 
       def destroy
+        audit_summary!("#{note_kind(@note)} eliminada: #{@note.body.to_s.truncate(120)}")
         ActsAsTenant.without_tenant { @note.destroy! }
         head :no_content
       end
 
       private
+
+      def note_kind(note)
+        note.due_on.present? || note.kind.to_s == "task" ? "Tarea" : "Nota"
+      end
 
       def load_note
         @note = ActsAsTenant.without_tenant do

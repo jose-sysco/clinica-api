@@ -25,17 +25,31 @@ module Api
 
       # POST /api/superadmin/platform/jobs/:id/retry
       def retry_job
+        audit_summary!(failed_job_summary)
         @failed.retry
         render json: { ok: true }
       end
 
       # DELETE /api/superadmin/platform/jobs/:id
       def discard_job
+        audit_summary!(failed_job_summary)
         @failed.discard
         render json: { ok: true }
       end
 
       private
+
+      def heartbeat_ago(time)
+        return "desconocido" unless time
+
+        seconds = (Time.current - time).to_i
+        seconds < 60 ? "hace #{[ seconds, 1 ].max} s" : "hace #{seconds / 60} min"
+      end
+
+      def failed_job_summary
+        error = @failed.error.is_a?(Hash) ? @failed.error["exception_class"] : nil
+        [ @failed.job&.class_name || "Trabajo ##{@failed.job_id}", error ].compact.join(" · ")
+      end
 
       def load_failed_execution
         @failed = SolidQueue::FailedExecution.includes(:job).find_by(id: params[:id])
@@ -62,7 +76,7 @@ module Api
           { key: "database", name: "Base de datos", status: db_ms < 200 ? "ok" : "warn",
             detail: "Responde en #{db_ms} ms · #{ActiveRecord::Base.connection.select_value("SELECT pg_size_pretty(pg_database_size(current_database()))")}" },
           { key: "jobs", name: "Trabajos en segundo plano", status: workers_ok ? "ok" : "down",
-            detail: workers_ok ? "#{processes.size} procesos activos · último latido #{last_beat&.iso8601}" : "Sin procesos activos: no se envían correos ni recordatorios" },
+            detail: workers_ok ? "#{processes.size} procesos activos · último latido #{heartbeat_ago(last_beat)}" : "Sin procesos activos: no se envían correos ni recordatorios" },
           { key: "mail", name: "Correo", status: mail_provider ? "ok" : (Rails.env.production? ? "down" : "warn"),
             detail: mail_provider ? "Proveedor: #{mail_provider}" : "Sin proveedor configurado (RESEND_API_KEY o SMTP_HOST)" },
           { key: "storage", name: "Archivos", status: storage == "local" && Rails.env.production? ? "warn" : "ok",

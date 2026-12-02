@@ -29,6 +29,7 @@ module Api
             )
           )
         end
+        audit_summary!("Nuevo miembro: #{user.email} · #{role_label(user.effective_backoffice_role)}")
         render json: user_json(user), status: :created
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
@@ -43,7 +44,10 @@ module Api
           return
         end
 
+        before = { "backoffice_role" => @member.effective_backoffice_role, "status" => @member.status,
+                   "full_name" => @member.full_name, "phone" => @member.phone }
         ActsAsTenant.without_tenant { @member.update!(update_params) }
+        audit_summary!(member_change_summary(before))
         RefreshToken.revoke_all_for(@member) unless @member.active?
         render json: user_json(@member)
       rescue ActiveRecord::RecordInvalid, ArgumentError => e
@@ -59,6 +63,7 @@ module Api
           @member.update!(password: password, password_confirmation: password)
         end
         RefreshToken.revoke_all_for(@member)
+        audit_summary!("Contraseña de #{@member.email}; se cerraron sus sesiones")
         render json: { message: "Contraseña actualizada. Se cerraron sus sesiones abiertas." }
       rescue ActiveRecord::RecordInvalid => e
         render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
@@ -73,10 +78,31 @@ module Api
 
         @member.disable_otp!
         RefreshToken.revoke_all_for(@member)
+        audit_summary!("Verificación en dos pasos de #{@member.email}")
         render json: user_json(@member)
       end
 
       private
+
+      ROLE_LABELS = { "owner" => "Dueño", "support" => "Soporte", "sales" => "Ventas", "finance" => "Finanzas" }.freeze
+      STATUS_LABELS = { "active" => "activo", "inactive" => "inactivo" }.freeze
+
+      def role_label(role)
+        ROLE_LABELS.fetch(role.to_s, role.to_s)
+      end
+
+      def member_change_summary(before)
+        parts = []
+        if before["backoffice_role"] != @member.effective_backoffice_role
+          parts << "rol #{role_label(before['backoffice_role'])} → #{role_label(@member.effective_backoffice_role)}"
+        end
+        if before["status"] != @member.status
+          parts << "estado #{STATUS_LABELS.fetch(before['status'], before['status'])} → #{STATUS_LABELS.fetch(@member.status, @member.status)}"
+        end
+        parts << "nombre #{before['full_name']} → #{@member.full_name}" if before["full_name"] != @member.full_name
+        parts << "teléfono actualizado" if before["phone"] != @member.phone
+        "#{@member.email}: #{parts.any? ? parts.join(', ') : 'sin cambios'}"
+      end
 
       # Sólo superadmins de organizaciones de plataforma
       def team_scope

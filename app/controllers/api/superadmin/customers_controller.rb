@@ -152,7 +152,8 @@ module Api
                 .where.not("action LIKE 'backoffice.notes.%'")
                 .recent.limit(50).each do |a|
           known  = AUDIT_TITLES.key?(a.action)
-          detail = a.reason.presence || (known ? nil : a.action.delete_prefix("backoffice."))
+          detail = [ a.reason.presence, a.metadata&.dig("summary").presence ].compact.join(" · ").presence ||
+                   (known ? nil : a.action.delete_prefix("backoffice."))
           events << { at: a.created_at, type: "audit", title: AUDIT_TITLES.fetch(a.action, "Acción del equipo"),
                       detail: detail, actor: a.actor_email }
         end

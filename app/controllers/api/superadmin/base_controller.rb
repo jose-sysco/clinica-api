@@ -123,8 +123,29 @@ module Api
           request:      request,
           organization: audit_organization,
           reason:       @reason,
-          metadata:     { method: request.request_method, path: request.path, params: audit_params }
+          metadata:     { method: request.request_method, path: request.path, params: audit_params,
+                          summary: @audit_summary.presence }.compact
         )
+      end
+
+      # Resumen legible de qué cambió, para la bitácora ("Plan Profesional:
+      # +Inventario"). Lo fijan las acciones antes de responder.
+      def audit_summary!(text)
+        @audit_summary = text.to_s.squish.first(500)
+      end
+
+      MONTHS_ES = %w[ene feb mar abr may jun jul ago sep oct nov dic].freeze
+
+      def audit_month(date)
+        date = Date.parse(date.to_s) unless date.is_a?(Date)
+        "#{MONTHS_ES[date.month - 1]} #{date.year}"
+      rescue Date::Error, TypeError
+        date.to_s
+      end
+
+      def audit_money(amount, currency = "GTQ")
+        symbol = currency.to_s.upcase == "USD" ? "$" : "Q"
+        "#{symbol}#{ActiveSupport::NumberHelper.number_to_delimited(amount.to_f.round(2).to_s.sub(/\.0\z/, ''))}"
       end
 
       # Organización afectada (las clases hijas pueden fijar @organization o

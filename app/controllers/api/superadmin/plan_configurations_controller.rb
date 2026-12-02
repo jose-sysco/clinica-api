@@ -28,7 +28,9 @@ module Api
           attrs[:max_doctors]        = params[:max_doctors]        if params.key?(:max_doctors)
           attrs[:max_patients]       = params[:max_patients]       if params.key?(:max_patients)
 
+          before = config.attributes.slice("features", "price_monthly", "price_monthly_usd", "max_doctors", "max_patients")
           config.update!(attrs)
+          audit_summary!(plan_change_summary(config, before))
           @customers_by_plan = Organization.customers.where.not(status: :inactive).group(:plan).count
           render json: config_json(config)
         end
@@ -37,6 +39,29 @@ module Api
       end
 
       private
+
+      PLAN_NAMES = { "trial" => "Trial", "basic" => "Básico", "professional" => "Profesional",
+                     "enterprise" => "Empresarial" }.freeze
+
+      def plan_change_summary(config, before)
+        label   = ->(key) { PlanConfiguration::FEATURES.dig(key, :label) || key }
+        old_f   = Array(before["features"])
+        new_f   = Array(config.features)
+        parts   = (new_f - old_f).map { |f| "+#{label.(f)}" } + (old_f - new_f).map { |f| "−#{label.(f)}" }
+
+        if before["price_monthly"].to_f != config.price_monthly.to_f
+          parts << "precio #{audit_money(before['price_monthly'])} → #{audit_money(config.price_monthly)}"
+        end
+        if before["price_monthly_usd"].to_f != config.price_monthly_usd.to_f
+          parts << "precio USD #{audit_money(before['price_monthly_usd'], 'USD')} → #{audit_money(config.price_monthly_usd, 'USD')}"
+        end
+        { "max_doctors" => "doctores", "max_patients" => "pacientes" }.each do |attr, name|
+          old_v, new_v = before[attr], config.public_send(attr)
+          parts << "máx. #{name} #{old_v || 'sin límite'} → #{new_v || 'sin límite'}" if old_v != new_v
+        end
+
+        "Plan #{PLAN_NAMES.fetch(config.plan, config.name)}: #{parts.any? ? parts.join(', ') : 'sin cambios'}"
+      end
 
       def config_json(config)
         {
