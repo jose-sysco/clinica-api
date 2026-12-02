@@ -1,7 +1,10 @@
 module Api
   module V1
     class MedicalRecordAttachmentsController < ApplicationController
+      include PersistentStorage
+
       before_action :require_attachments_feature!, only: [ :create, :destroy ]
+      before_action :require_persistent_storage!,  only: :create
       before_action :set_record
 
       # GET /api/v1/medical_records/:medical_record_id/attachments

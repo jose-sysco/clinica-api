@@ -70,8 +70,6 @@ module Api
         elsif ENV["SMTP_HOST"].present? then "SMTP"
         end
 
-        storage = Rails.application.config.active_storage.service.to_s
-
         [
           { key: "database", name: "Base de datos", status: db_ms < 200 ? "ok" : "warn",
             detail: "Responde en #{db_ms} ms · #{ActiveRecord::Base.connection.select_value("SELECT pg_size_pretty(pg_database_size(current_database()))")}" },
@@ -79,9 +77,35 @@ module Api
             detail: workers_ok ? "#{processes.size} procesos activos · último latido #{heartbeat_ago(last_beat)}" : "Sin procesos activos: no se envían correos ni recordatorios" },
           { key: "mail", name: "Correo", status: mail_provider ? "ok" : (Rails.env.production? ? "down" : "warn"),
             detail: mail_provider ? "Proveedor: #{mail_provider}" : "Sin proveedor configurado (RESEND_API_KEY o SMTP_HOST)" },
-          { key: "storage", name: "Archivos", status: storage == "local" && Rails.env.production? ? "warn" : "ok",
-            detail: storage == "local" ? "Disco local#{Rails.env.production? ? ' (se pierde en cada deploy de Render)' : ''}" : "Servicio: #{storage}" }
+          storage_status
         ]
+      end
+
+      STORAGE_NAMES = { "supabase" => "Supabase Storage", "amazon" => "Amazon S3", "local" => "Disco local" }.freeze
+
+      # Prueba real del almacenamiento: escribe, lee y borra un objeto pequeño.
+      def storage_status
+        name = Rails.application.config.active_storage.service.to_s
+        label = STORAGE_NAMES.fetch(name, name)
+        if name == "local"
+          return { key: "storage", name: "Archivos", status: Rails.env.production? ? "down" : "ok",
+                   detail: Rails.env.production? ? "#{label}: se borra en cada deploy. Subidas bloqueadas hasta configurar STORAGE_*" : label }
+        end
+
+        service = ActiveStorage::Blob.service
+        key     = "healthcheck/#{SecureRandom.hex(8)}"
+        t0      = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        Timeout.timeout(8) do
+          service.upload(key, StringIO.new("ok"), checksum: OpenSSL::Digest::MD5.base64digest("ok"))
+          raise "lectura no coincide" unless service.download(key) == "ok"
+          service.delete(key)
+        end
+        ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0) * 1000).round
+        bucket = service.respond_to?(:bucket) ? service.bucket.name : nil
+        { key: "storage", name: "Archivos", status: "ok", detail: "#{label}#{bucket && " · bucket #{bucket}"} · prueba de escritura OK (#{ms} ms)" }
+      rescue StandardError, Timeout::Error => e
+        Rails.logger.error("[Storage] healthcheck falló: #{e.class}: #{e.message}")
+        { key: "storage", name: "Archivos", status: "down", detail: "#{label}: no se pudo escribir (#{e.class.name.demodulize}: #{e.message.to_s.first(120)})" }
       end
 
       # ── Trabajos ───────────────────────────────────────────────────────────
