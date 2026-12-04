@@ -71,11 +71,12 @@ module Api
         orgs    = Organization.customers.includes(:salesperson).order(:name)
         users   = User.where(organization_id: orgs.select(:id)).where.not(role: :patient).group(:organization_id).count
         [ %w[ID Nombre Correo Teléfono Ciudad País Plan Estado Precio_mensual Precio_pactado Inicio_cobro
-             Fin_prueba Usuarios Vendedor Alta] ] +
+             Fin_prueba Usuarios Vendedor Alta Moneda_cobro Precio_cobro] ] +
           orgs.map do |o|
             [ o.id, o.name, o.email, o.phone, o.city, o.country, PLAN_ES[o.plan], STATUS_ES[o.status],
               o.monthly_price(configs), o.locked_price_monthly&.to_f, o.billing_starts_on&.iso8601,
-              o.trial_ends_at&.to_date&.iso8601, users[o.id].to_i, o.salesperson&.name, o.created_at.to_date.iso8601 ]
+              o.trial_ends_at&.to_date&.iso8601, users[o.id].to_i, o.salesperson&.name, o.created_at.to_date.iso8601,
+              o.billing_currency, o.billing_price(configs) ]
           end
       end
 

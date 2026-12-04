@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_100001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_042444) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -358,10 +358,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_100001) do
     t.boolean "listed", default: true, null: false
     t.jsonb "feature_overrides", default: {}, null: false
     t.date "billing_starts_on"
+    t.string "billing_currency", default: "GTQ", null: false
     t.index ["email"], name: "index_organizations_on_email", unique: true
     t.index ["salesperson_id"], name: "index_organizations_on_salesperson_id"
     t.index ["slug"], name: "index_organizations_on_slug", unique: true
     t.index ["subdomain"], name: "index_organizations_on_subdomain", unique: true
+    t.check_constraint "billing_currency::text = ANY (ARRAY['GTQ'::character varying, 'USD'::character varying]::text[])", name: "organizations_billing_currency_check"
   end
 
   create_table "owners", force: :cascade do |t|

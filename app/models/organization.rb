@@ -47,11 +47,32 @@ class Organization < ApplicationRecord
     true
   end
 
-  # Precio mensual vigente (GTQ): precio pactado o el del plan.
+  BILLING_CURRENCIES = %w[GTQ USD].freeze
+
+  def usd_billing?
+    billing_currency == "USD"
+  end
+
+  # Precio mensual vigente en GTQ: precio pactado o el del plan. Se usa en
+  # reportes y MRR (que todavía suman en quetzales).
   def monthly_price(plan_configs = nil)
     return 0.0 if trial?
     config = plan_configs ? plan_configs[plan.to_s] : PlanConfiguration.find_by(plan: plan)
     (locked_price_monthly.presence || config&.price_monthly).to_f
+  end
+
+  # Precio que paga el cliente, en su moneda de cobro (billing_currency):
+  # el pactado en esa moneda o, si no hay, el del catálogo del plan.
+  # Con include_trial: true devuelve el precio aunque esté en prueba
+  # (lo que verá el cliente en su perfil).
+  def billing_price(plan_configs = nil, include_trial: false)
+    return 0.0 if trial? && !include_trial
+    config = plan_configs ? plan_configs[plan.to_s] : PlanConfiguration.find_by(plan: plan)
+    if usd_billing?
+      (locked_price_monthly_usd.presence || config&.price_monthly_usd).to_f
+    else
+      (locked_price_monthly.presence || config&.price_monthly).to_f
+    end
   end
 
   # Logo upload
@@ -89,6 +110,8 @@ class Organization < ApplicationRecord
   validates :clinic_type, presence: true
   validates :status,      presence: true
   validates :timezone,    presence: true
+  validates :billing_currency, inclusion: { in: BILLING_CURRENCIES, message: "debe ser GTQ o USD" }
+  validate  :usd_price_defined, if: -> { usd_billing? && (will_save_change_to_billing_currency? || will_save_change_to_locked_price_monthly_usd?) }
 
   # Callbacks
   before_validation :generate_slug,      if: -> { slug.blank? && name.present? }
@@ -218,6 +241,13 @@ class Organization < ApplicationRecord
 
     self.locked_price_monthly     = config.price_monthly
     self.locked_price_monthly_usd = config.price_monthly_usd
+  end
+
+  # Un cliente que paga en dólares necesita su precio pactado en USD.
+  def usd_price_defined
+    return if locked_price_monthly_usd.to_f.positive?
+
+    errors.add(:base, "Para cobrar en USD define el precio pactado en USD")
   end
 
   def platform_slug_reserved
