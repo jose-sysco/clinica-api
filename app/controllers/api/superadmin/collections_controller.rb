@@ -17,7 +17,7 @@ module Api
                                       .group_by(&:organization_id)
 
           rows = orgs.map do |org|
-            price     = org.monthly_price(plan_configs)
+            price     = org.billing_price(plan_configs)
             paid      = (records[org.id] || []).index_by(&:period)
             billable  = periods.select { |p| org.billable_period?(p) }
             due       = billable.reject { |p| paid.key?(p) }
@@ -27,6 +27,7 @@ module Api
             {
               id: org.id, name: org.name, plan: org.plan, status: org.status, email: org.email, phone: org.phone,
               monthly_price: price,
+              currency: org.billing_currency,
               billing_starts_on: org.billing_starts_on,
               months: periods.map do |p|
                 { period: p.strftime("%Y-%m"), paid: paid[p]&.amount_paid&.to_f,
@@ -43,10 +44,14 @@ module Api
             }
           end
 
-          aging = rows.group_by { |r| r[:bucket] }.transform_values { |g| { count: g.size, amount: g.sum { |r| r[:amount_due] }.round(2) } }
+          # Montos en GTQ (amount / total_due) y, aparte, los de clientes en USD.
+          sum_in = ->(group, cur) { group.select { |r| r[:currency] == cur }.sum { |r| r[:amount_due] }.round(2) }
+          aging  = rows.group_by { |r| r[:bucket] }.transform_values do |g|
+            { count: g.size, amount: sum_in.(g, "GTQ"), amount_usd: sum_in.(g, "USD") }
+          end
 
           render json: { periods: periods.map { |p| p.strftime("%Y-%m") }, aging: aging,
-                         total_due: rows.sum { |r| r[:amount_due] }.round(2), data: rows }
+                         total_due: sum_in.(rows, "GTQ"), total_due_usd: sum_in.(rows, "USD"), data: rows }
         end
       end
     end

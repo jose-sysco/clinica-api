@@ -67,11 +67,14 @@ module Api
           status:               org.status,
           plan:                 org.plan,
           monthly_price:        org.monthly_price(plan_configs),
+          billing_currency:     org.billing_currency,
+          billing_price:        org.billing_price(plan_configs),
           has_custom_price:     org.locked_price_monthly.present? && org.locked_price_monthly.to_f != plan_configs[org.plan.to_s]&.price_monthly.to_f,
           trial_ends_at:        org.trial_ends_at,
           trial_days_remaining: org.trial_days_remaining,
           suspended_at:         org.suspended_at,
           locked_price_monthly: org.locked_price_monthly&.to_f,
+          locked_price_monthly_usd: org.locked_price_monthly_usd&.to_f,
           max_doctors_override: org.max_doctors_override,
           max_patients_override: org.max_patients_override,
           billing_starts_on:    org.billing_starts_on,
@@ -120,8 +123,13 @@ module Api
         records = BillingRecord.where(organization_id: org.id).order(period: :desc).limit(24)
         {
           monthly_price: org.monthly_price(plan_configs),
+          billing_currency: org.billing_currency,
+          billing_price: org.billing_price(plan_configs),
           paid_current_month: records.any? { |r| r.period == Date.current.beginning_of_month },
-          total_paid: BillingRecord.where(organization_id: org.id).sum(:amount_paid).to_f,
+          # Total pagado en la moneda de cobro del cliente (no mezcla monedas).
+          total_paid: BillingRecord.where(organization_id: org.id, currency: org.billing_currency).sum(:amount_paid).to_f,
+          total_paid_by_currency: BillingRecord.where(organization_id: org.id).group(:currency).sum(:amount_paid)
+                                               .transform_values(&:to_f),
           records: records.map { |r| { id: r.id, period: r.period.strftime("%Y-%m"), amount_paid: r.amount_paid.to_f,
                                         currency: r.currency, notes: r.notes, recorded_at: r.recorded_at } }
         }

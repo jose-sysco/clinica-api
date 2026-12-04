@@ -202,7 +202,7 @@ module Api
           org = @organization
 
           # Snapshot of fields before the update for the audit log
-          tracked_fields = %i[plan status trial_ends_at suspended_at locked_price_monthly locked_price_monthly_usd max_doctors_override max_patients_override salesperson_id billing_starts_on]
+          tracked_fields = %i[plan status trial_ends_at suspended_at billing_currency locked_price_monthly locked_price_monthly_usd max_doctors_override max_patients_override salesperson_id billing_starts_on]
           before_snapshot = tracked_fields.index_with { |f| org.public_send(f).to_s }
 
           updates = {}
@@ -224,6 +224,9 @@ module Api
             updates[:locked_price_monthly_usd] = params[:locked_price_monthly_usd]
           end
 
+          # Moneda de cobro (GTQ | USD)
+          updates[:billing_currency] = params[:billing_currency].to_s.upcase if params[:billing_currency].present?
+
           # Límites de capacidad personalizados (null = limpiar override, usa plan)
           if params.key?(:max_doctors_override)
             updates[:max_doctors_override] = params[:max_doctors_override].presence
@@ -237,13 +240,13 @@ module Api
             updates[:salesperson_id] = params[:salesperson_id].presence
           end
 
-          # Si cambia de plan y no se especificó precio personalizado,
-          # actualizar locked_price al precio vigente del nuevo plan.
-          if params[:plan].present? && params[:locked_price_monthly].blank?
+          # Si cambia de plan, cada precio que no se especificó toma el
+          # precio vigente del nuevo plan.
+          if params[:plan].present?
             plan_config = PlanConfiguration.find_by(plan: params[:plan])
             if plan_config
-              updates[:locked_price_monthly]     = plan_config.price_monthly
-              updates[:locked_price_monthly_usd] = plan_config.price_monthly_usd
+              updates[:locked_price_monthly]     = plan_config.price_monthly     if params[:locked_price_monthly].blank?
+              updates[:locked_price_monthly_usd] = plan_config.price_monthly_usd if params[:locked_price_monthly_usd].blank?
             end
           end
 
@@ -297,13 +300,10 @@ module Api
         ActsAsTenant.without_tenant do
           org     = Organization.find(params[:id])
           records = BillingRecord.where(organization: org).order(period: :desc)
-          plan_configs = PlanConfiguration.all.index_by(&:plan)
+          plan_configs = PlanConfiguration.all.index_by { |c| c.plan.to_s }
+          expected     = org.billing_price(plan_configs, include_trial: true)
 
-          render json: records.map { |r|
-            price_gtq = org.locked_price_monthly.presence&.to_f ||
-                        plan_configs[org.plan]&.price_monthly.to_f
-            billing_history_json(r, price_gtq)
-          }
+          render json: records.map { |r| billing_history_json(r, expected, org.billing_currency) }
         end
       end
 
@@ -311,6 +311,7 @@ module Api
 
       LICENSE_FIELDS = {
         plan: "Plan", status: "Estado", trial_ends_at: "Fin de la prueba", suspended_at: "Suspendido",
+        billing_currency: "Moneda de cobro",
         locked_price_monthly: "Precio pactado", locked_price_monthly_usd: "Precio pactado USD",
         max_doctors_override: "Máx. doctores", max_patients_override: "Máx. pacientes",
         salesperson_id: "Vendedor", billing_starts_on: "Inicio de cobro"
@@ -448,6 +449,8 @@ module Api
           registration_ip:           org.registration_ip,
           locked_price_monthly:      org.locked_price_monthly,
           locked_price_monthly_usd:  org.locked_price_monthly_usd,
+          billing_currency:          org.billing_currency,
+          billing_price:             org.billing_price({ org.plan.to_s => plan_config }, include_trial: true),
           plan_price_monthly:        plan_config&.price_monthly,
           plan_price_monthly_usd:    plan_config&.price_monthly_usd,
           has_custom_price:          org.locked_price_monthly.present? &&
@@ -485,7 +488,9 @@ module Api
         }
       end
 
-      def billing_history_json(record, price_gtq)
+      # expected está en la moneda de cobro del cliente; la diferencia sólo se
+      # calcula si el pago se registró en esa misma moneda.
+      def billing_history_json(record, expected, currency)
         {
           id:          record.id,
           period:      record.period.strftime("%Y-%m"),
@@ -495,8 +500,9 @@ module Api
           notes:       record.notes,
           recorded_at: record.recorded_at,
           recorded_by: record.recorded_by&.full_name,
-          expected:    price_gtq,
-          difference:  (record.amount_paid.to_f - price_gtq).round(2)
+          expected:          expected,
+          expected_currency: currency,
+          difference:        record.currency == currency ? (record.amount_paid.to_f - expected).round(2) : nil
         }
       end
     end

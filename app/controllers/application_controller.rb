@@ -151,14 +151,29 @@ class ApplicationController < ActionController::API
   # Compartido entre sessions_controller, organizations_controller y users_controller.
   def plan_config_for(org)
     config = PlanConfiguration.find_by(plan: org.plan)
+    price_gtq, price_usd = price_for(org, config)
     {
       plan_display_name:      config&.display_name || org.plan.to_s.capitalize,
       plan_max_doctors:       org.effective_max_doctors,
       plan_max_patients:      org.effective_max_patients,
-      plan_price_monthly:     config&.price_monthly,
-      plan_price_monthly_usd: config&.price_monthly_usd,
+      plan_price_monthly:     price_gtq,
+      plan_price_monthly_usd: price_usd,
+      # Lo que paga el cliente, en su moneda de cobro (GTQ o USD).
+      billing_currency:       org.billing_currency,
+      billing_price_monthly:  org.billing_price({ org.plan.to_s => config }, include_trial: true),
       doctors_used:           Doctor.where(organization_id: org.id, status: 0).count,
       patients_used:          Patient.where(organization_id: org.id, status: 0).count
     }
+  end
+
+  # Precio que paga el cliente: el pactado (locked_price_monthly) o, si no hay,
+  # el del catálogo del plan. Si el precio pactado en GTQ difiere del catálogo
+  # y no se pactó en USD, no se muestra el USD del catálogo (no correspondería).
+  def price_for(org, config)
+    locked_gtq = org.locked_price_monthly.presence
+    gtq = locked_gtq || config&.price_monthly
+    usd = org.locked_price_monthly_usd.presence
+    usd ||= config&.price_monthly_usd if locked_gtq.nil? || locked_gtq.to_f == config&.price_monthly.to_f
+    [ gtq, usd ]
   end
 end
